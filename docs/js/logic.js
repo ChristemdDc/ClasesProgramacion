@@ -94,7 +94,7 @@ export function lastExerciseLog(sessions, exerciseId, beforeDate = '9999-99-99',
  */
 export function progressionAdvice(ex, last, loads = null) {
   if (!last) {
-    const start = ex.loaded ? ' Elegí una carga que deje 2–3 repeticiones en reserva.' : '';
+    const start = ex.loaded ? ` Carga sugerida: ${ex.startLoad ? `${ex.startLoad} kg` : 'la que deje 2–3 repeticiones en reserva'}; ajustala si hace falta.` : '';
     return { level: 'start', text: `Primera vez: empezá en la parte baja del rango (${ex.repMin}).${start}` };
   }
   const done = last.sets.filter((s) => s.reps > 0);
@@ -107,7 +107,8 @@ export function progressionAdvice(ex, last, loads = null) {
     if (ex.loaded && loads && loads.size > 1) {
       const next = nextLoad(load, loads);
       if (next !== null) {
-        return { level: 'up', nextLoad: next, text: `Máximo en todas las series: subí a ${fmt(next, next % 1 ? 1 : 0)} kg y volvé a la parte baja del rango (${ex.repMin}).` };
+        const fallback = next - load >= 10 ? ` Si con ${fmt(next, next % 1 ? 1 : 0)} kg no llegás a ${ex.repMin} limpias, volvé a ${fmt(load, load % 1 ? 1 : 0)} kg con ${ex.harder}.` : '';
+        return { level: 'up', nextLoad: next, text: `Máximo en todas las series: subí a ${fmt(next, next % 1 ? 1 : 0)} kg y volvé a la parte baja del rango (${ex.repMin}).${fallback}` };
       }
       return { level: 'up', text: `Ya usás la carga máxima de tus discos: progresá con ${ex.harder}.` };
     }

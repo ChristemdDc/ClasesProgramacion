@@ -82,6 +82,18 @@ test('exportaciones CSV e ICS', () => {
   assert.match(ics, /DTSTART:20261207T062000\r\nDURATION:PT55M\r\nSUMMARY:🏋️ Rutina B · semana 2/);
 });
 
+test('progresión con 4 discos de 5 kg', () => {
+  const loads = achievableLoads(parsePlates('4x5'));
+  assert.deepEqual([...loads.keys()], [0, 10, 20]);
+  const top = { load: 10, plannedSets: 3, sets: [{ reps: 15 }, { reps: 15 }, { reps: 15 }] };
+  const a = progressionAdvice(EXERCISES.remo, top, loads);
+  assert.equal(a.nextLoad, 20);
+  assert.match(a.text, /subí a 20 kg/);
+  assert.match(a.text, /volvé a 10 kg/);
+  // Desde la barra sola (0 kg) se sugiere directamente 10 kg
+  assert.equal(progressionAdvice(EXERCISES.curl, { load: 0, plannedSets: 2, sets: [{ reps: 15 }, { reps: 15 }] }, loads).nextLoad, 10);
+});
+
 test('plurales', () => {
   assert.equal(plural(1, 'pesaje', 'pesajes'), '1 pesaje');
   assert.equal(plural(0, 'pesaje', 'pesajes'), '0 pesajes');

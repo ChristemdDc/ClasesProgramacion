@@ -28,3 +28,18 @@ export function lineChart(points, { unit = '', decimals = 0, height = 150 } = {}
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico, último valor ${f(last.y)} ${unit}">
     ${grid}<path d="${path}" class="c-line"/>${dots}${labels}</svg>`;
 }
+
+// Anillo de progreso (donut). tone: clase de color ('kcal' | 'protein' | 'water').
+export function ring(value, goal, { label = '', unit = '', tone = 'kcal', size = 96 } = {}) {
+  const r = 40, c = 2 * Math.PI * r;
+  const pct = goal > 0 ? Math.max(0, Math.min(1, value / goal)) : 0;
+  const shown = Math.round(value);
+  return `<div class="ring ring-${tone}${pct >= 1 ? ' full' : ''}">
+    <svg viewBox="0 0 100 100" width="${size}" height="${size}" aria-hidden="true">
+      <circle cx="50" cy="50" r="${r}" class="ring-track"/>
+      <circle cx="50" cy="50" r="${r}" class="ring-val" stroke-dasharray="${(pct * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 50 50)"/>
+    </svg>
+    <div class="ring-center"><b>${shown}</b><span>${unit}</span></div>
+    <div class="ring-label">${label}<small>de ${Math.round(goal)}</small></div>
+  </div>`;
+}

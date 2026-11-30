@@ -11,7 +11,7 @@ import {
   fatigueSignals, fourthDayReadiness, sessionsCSV, dailyCSV, calendarICS, daysBetween,
 } from './logic.js';
 import { load, save, defaults, migrate, clearAll, requestPersistence } from './store.js';
-import { lineChart } from './charts.js';
+import { lineChart, ring } from './charts.js';
 
 let db = load();
 const ui = {
@@ -20,6 +20,7 @@ const ui = {
   progressEx: 'flexiones',
   foodDate: null,
   week: null,
+  openEx: new Set(), // ejercicios completados que el usuario desplegó
 };
 
 // ---------- Utilidades ----------
@@ -98,106 +99,145 @@ function bar(label, value, min, max, unit) {
 }
 
 // ---------- Pantalla: Hoy ----------
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+function greeting() {
+  const h = new Date().getHours();
+  return h < 6 ? 'Buenas noches' : h < 13 ? 'Buenos días' : h < 20 ? 'Buenas tardes' : 'Buenas noches';
+}
+const ICON = {
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10.4 3.5 2-1 1.7L11 13V7h2z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>',
+  minus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v2H5z"/></svg>',
+};
+
+function heroHTML(d, plan) {
+  const doneToday = db.sessions.find((s) => s.date === d);
+  if (db.draft) {
+    const dr = db.draft;
+    const sets = dr.exercises.flatMap((e) => e.sets);
+    const done = sets.filter((s) => s.done).length;
+    return `<section class="hero">
+      <span class="hero-kicker">Sesión en curso</span>
+      <h2 class="hero-title">Rutina ${dr.routine}</h2>
+      <p class="hero-sub">${done} de ${sets.length} series hechas · todo queda guardado</p>
+      <div class="hero-bar"><span style="width:${sets.length ? (done / sets.length) * 100 : 0}%"></span></div>
+      <a class="btn hero-btn" href="#/entreno">${ICON.play} Continuar</a></section>`;
+  }
+  if (doneToday) {
+    return `<section class="hero hero-done">
+      <span class="hero-kicker">Entrenamiento completado</span>
+      <h2 class="hero-title">Rutina ${doneToday.routine} ✓</h2>
+      <p class="hero-sub">Desayuno con proteína y carbohidratos, y a descansar bien esta noche.</p>
+      <a class="btn hero-btn" href="#/sesion/${doneToday.id}">Ver resumen</a></section>`;
+  }
+  if (plan === 'A' || plan === 'B') {
+    return `<section class="hero">
+      <span class="hero-kicker">Hoy toca</span>
+      <h2 class="hero-title">Rutina ${plan}</h2>
+      <div class="hero-pills">${ROUTINES[plan].map((id) => `<span>${esc(EXERCISES[id].name.replace(/ con barra$/, ''))}</span>`).join('')}</div>
+      <p class="hero-sub">${ICON.clock} 06:20 calentamiento · 06:30–07:15 · salida 09:00</p>
+      <a class="btn hero-btn" href="#/entreno">${ICON.play} Empezar entrenamiento</a></section>`;
+  }
+  if (plan === 'before') {
+    return `<section class="hero hero-rest">
+      <span class="hero-kicker">Muy pronto</span>
+      <h2 class="hero-title">El plan empieza el ${longDate(db.settings.startDate)}</h2>
+      <p class="hero-sub">Podés cambiar la fecha en Más → Ajustes.</p></section>`;
+  }
+  const r = db.rests[d];
+  const walk = plan === 'walk';
+  return `<section class="hero hero-rest">
+    <span class="hero-kicker">Día de recuperación</span>
+    <h2 class="hero-title">${walk ? 'Descanso o caminata suave' : 'Descanso'}</h2>
+    <p class="hero-sub">El descanso también es parte del entrenamiento.</p>
+    <div class="hero-choices">
+      <button class="${r === 'walk' ? 'on' : ''}" data-action="rest-mark" data-v="walk">🚶 Caminé</button>
+      <button class="${r === 'rest' ? 'on' : ''}" data-action="rest-mark" data-v="rest">😴 Descansé</button>
+    </div></section>`;
+}
+
 function viewHoy() {
   const d = today();
   const w = curWeek();
   const phase = phaseFor(w);
   const plan = dayPlan(db.settings.startDate, d);
-  const doneToday = db.sessions.find((s) => s.date === d);
   const totals = dayTotals(db.nutrition[d]);
   const s = db.settings;
   const weightToday = db.weights.find((x) => x.date === d);
   const lastNight = db.sleep[d];
-
-  let todayCard;
-  if (db.draft) {
-    todayCard = `<div class="card accent"><div class="kicker">Sesión en curso</div>
-      <div class="big">Rutina ${db.draft.routine}</div>
-      <p class="muted small">Empezada ${shortDate(db.draft.date)}. Los datos están guardados.</p>
-      <a class="btn primary block" href="#/entreno">Continuar sesión</a></div>`;
-  } else if (doneToday) {
-    todayCard = `<div class="card"><div class="kicker">Hoy</div><div class="big">✓ Rutina ${doneToday.routine} completada</div>
-      <p class="muted small">Buen trabajo. Desayuno con proteína y carbohidratos, y a descansar bien esta noche.</p>
-      <a class="btn sm" href="#/sesion/${doneToday.id}">Ver sesión</a></div>`;
-  } else if (plan === 'A' || plan === 'B') {
-    todayCard = `<div class="card accent"><div class="kicker">Hoy toca</div><div class="big">Rutina ${plan}</div>
-      <p class="muted small">${ROUTINES[plan].map((id) => EXERCISES[id].name).join(' · ')}</p>
-      <p class="small">06:20 calentamiento · 06:30–07:15 entrenamiento · salida 09:00</p>
-      <a class="btn primary block" href="#/entreno">Ir a entrenar</a></div>`;
-  } else if (plan === 'before') {
-    todayCard = `<div class="card"><div class="kicker">Hoy</div><div class="big">El plan empieza el ${longDate(db.settings.startDate)}</div>
-      <p class="muted small">Podés cambiar la fecha de inicio en Más → Ajustes.</p></div>`;
-  } else {
-    const r = db.rests[d];
-    const label = plan === 'walk' ? 'Descanso o caminata suave' : 'Descanso';
-    todayCard = `<div class="card"><div class="kicker">Hoy</div><div class="big">${label}</div>
-      <p class="muted small">El descanso es parte del entrenamiento.</p>
-      <div class="chips">
-        <button class="chip ${r === 'walk' ? 'on' : ''}" data-action="rest-mark" data-v="walk">🚶 Hice caminata</button>
-        <button class="chip ${r === 'rest' ? 'on' : ''}" data-action="rest-mark" data-v="rest">😴 Descansé</button>
-      </div></div>`;
-  }
+  const water = db.water[d] || 0;
+  const weekDone = w >= 1 ? weekStats(db, w).sessionsDone : 0;
 
   const review = isReviewWeek(w)
-    ? `<div class="card"><div class="kicker">Semana de revisión</div>
-        <p>Toca revisar: máximo de flexiones y dominadas, cargas de remo y rumano, peso promedio, medidas, energía y sueño.</p>
-        <div class="row wrap"><a class="btn sm" href="#/progreso" data-action="goto-tests">Registrar tests</a><a class="btn sm" href="#/semana">Revisión semanal</a></div></div>`
+    ? `<div class="alert"><span class="alert-icon">📊</span><div><b>Semana de revisión</b>
+        <p>Medí flexiones y dominadas máximas, compará cargas, peso y medidas.</p>
+        <div class="row wrap"><a class="btn sm" href="#/progreso" data-action="goto-tests">Registrar tests</a><a class="btn sm" href="#/semana">Revisión semanal</a></div></div></div>`
     : '';
 
   return `
-    <h1>Hoy</h1>
-    <p class="subtitle">${longDate(d)}</p>
-    ${todayCard}
-    <div class="card">
-      <div class="card-title"><h2>${w >= 1 ? `Semana ${w}${w <= TOTAL_WEEKS ? ` de ${TOTAL_WEEKS}` : ''}` : 'Antes del inicio'}</h2><span class="kicker">${esc(phase.name)}</span></div>
-      <p class="small muted">${esc(phase.focus)}</p>
-      ${w >= 1 ? `<div class="bar" style="margin:8px 0 12px"><span style="width:${Math.min(100, (w / TOTAL_WEEKS) * 100)}%"></span></div>` : ''}
-      ${w >= 1 ? weekDotsHTML(w) : ''}
-      ${missedNote(w)}
-    </div>
+    <header class="page-head">
+      <div><p class="eyebrow">${greeting()}</p><h1>${cap(longDate(d))}</h1></div>
+      ${w >= 1 && w <= TOTAL_WEEKS ? `<a class="week-badge" href="#/semana" aria-label="Semana ${w} de ${TOTAL_WEEKS}"><b>${w}</b><span>/${TOTAL_WEEKS}</span></a>` : ''}
+    </header>
+    ${heroHTML(d, plan)}
     ${fatigueHTML()}
     ${review}
-    ${backupReminderHTML()}
-    <div class="card">
-      <h2>Registro rápido</h2>
-      <div class="grid2">
-        <label class="field"><span>Peso en ayunas (kg)</span>
-          <input id="q-weight" inputmode="decimal" placeholder="${fmt(s.weightRef)}" value="${weightToday ? fmt(weightToday.kg) : ''}"></label>
-        <label class="field"><span>Horas dormidas anoche</span>
-          <input id="q-sleep" inputmode="decimal" placeholder="7,5" value="${lastNight !== undefined ? fmt(lastNight) : ''}"></label>
+    ${w >= 1 ? `<section class="card">
+      <div class="card-title"><div><span class="kicker">${esc(phase.name)}</span><h2>Esta semana</h2></div>
+        <span class="pill">${weekDone}/3 sesiones</span></div>
+      ${weekDotsHTML(w)}
+      <p class="small muted" style="margin-top:10px">${esc(phase.focus)}</p>
+      ${missedNote(w)}
+    </section>` : ''}
+    <section class="card">
+      <div class="card-title"><h2>Nutrición de hoy</h2><a href="#/comida" class="link">Registrar ›</a></div>
+      <div class="rings">
+        ${ring(totals.kcal, s.kcal, { label: 'Calorías', unit: 'kcal', tone: 'kcal' })}
+        ${ring(totals.protein, s.proteinMin, { label: 'Proteína', unit: 'g', tone: 'protein' })}
+        ${ring(water, s.waterGoal, { label: 'Agua', unit: 'vasos', tone: 'water' })}
       </div>
-      <button class="btn block" style="margin-top:10px" data-action="quick-save">Guardar</button>
-      ${lastNight !== undefined && lastNight < 6 ? '<div class="note warn">Dormiste poco: si te sentís agotado, reducí una serie por ejercicio o cambiá la sesión por descanso.</div>' : ''}
-      <h3>Agua</h3>
-      ${waterStepper(d)}
-    </div>
-    <div class="card">
-      <div class="card-title"><h2>Alimentación de hoy</h2><a href="#/comida" class="small">Registrar</a></div>
-      ${bar('Calorías', totals.kcal, s.kcal, s.kcal, 'kcal')}
-      ${bar('Proteína', totals.protein, s.proteinMin, s.proteinMax, 'g')}
-    </div>`;
+      <div class="water-row">
+        <span class="small muted">Vaso de 250 ml</span>
+        <div class="row"><button class="icon-btn" data-action="water" data-d="-1" aria-label="Quitar vaso">${ICON.minus}</button>
+        <button class="icon-btn accent" data-action="water" data-d="1" aria-label="Agregar vaso">${ICON.plus}</button></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Registro de la mañana</h2>
+      <div class="grid2">
+        <label class="tile-input"><span class="tile-icon">⚖️</span><span class="tile-label">Peso en ayunas</span>
+          <span class="tile-field"><input id="q-weight" inputmode="decimal" placeholder="${fmt(s.weightRef)}" value="${weightToday ? fmt(weightToday.kg) : ''}"><em>kg</em></span></label>
+        <label class="tile-input"><span class="tile-icon">😴</span><span class="tile-label">Sueño anoche</span>
+          <span class="tile-field"><input id="q-sleep" inputmode="decimal" placeholder="7,5" value="${lastNight !== undefined ? fmt(lastNight) : ''}"><em>h</em></span></label>
+      </div>
+      <button class="btn block" style="margin-top:12px" data-action="quick-save">Guardar</button>
+      ${lastNight !== undefined && lastNight < 6 ? '<div class="note warn small">Dormiste poco: si te sentís agotado, reducí una serie por ejercicio o cambiá la sesión por descanso.</div>' : ''}
+    </section>
+    ${backupReminderHTML()}`;
 }
 
 function waterStepper(d) {
   const n = db.water[d] || 0;
-  return `<div class="stepper"><button data-action="water" data-d="-1" aria-label="Quitar vaso">−</button>
-    <span class="val">${n} / ${db.settings.waterGoal}</span><button data-action="water" data-d="1" aria-label="Agregar vaso">+</button>
-    <span class="muted small">vasos de 250 ml</span></div>`;
+  return `<div class="water-row"><span><b>${n}</b> / ${db.settings.waterGoal} vasos <span class="small muted">(250 ml)</span></span>
+    <div class="row"><button class="icon-btn" data-action="water" data-d="-1" aria-label="Quitar vaso">${ICON.minus}</button>
+    <button class="icon-btn accent" data-action="water" data-d="1" aria-label="Agregar vaso">${ICON.plus}</button></div></div>`;
 }
 
 function weekDotsHTML(w) {
   const dates = weekDates(db.settings.startDate, w);
   const t = today();
-  return `<div class="week-dots">${dates.map((d) => {
+  return `<div class="week-strip">${dates.map((d) => {
     const p = dayPlan(db.settings.startDate, d);
     const sess = db.sessions.find((s) => s.date === d);
     const isTrain = p === 'A' || p === 'B';
-    let cls = isTrain ? 'train' : '';
+    let cls = isTrain ? 'train' : 'off';
     if (sess) cls = 'done';
     else if (isTrain && d < t) cls += ' missed';
     if (d === t) cls += ' today';
-    const label = sess ? '✓' : isTrain ? p : db.rests[d] === 'walk' ? '🚶' : '·';
-    return `<div class="d ${cls}">${dayName(d).slice(0, 2)}<b>${label}</b></div>`;
+    const label = sess ? '✓' : isTrain ? p : db.rests[d] === 'walk' ? '🚶' : '';
+    return `<div class="day ${cls}"><span>${dayName(d).slice(0, 1).toUpperCase()}</span><b>${label}</b></div>`;
   }).join('')}</div>`;
 }
 
@@ -205,7 +245,7 @@ function missedNote(w) {
   if (w < 1) return '';
   const t = today();
   const missed = weekDates(db.settings.startDate, w).filter((d) => d < t && scheduledRoutine(db.settings.startDate, d) && !db.sessions.some((s) => s.date === d));
-  return missed.length ? '<div class="note info small">Si perdiste una sesión, seguí con la siguiente prevista: no hagas dos entrenamientos juntos.</div>' : '';
+  return missed.length ? '<div class="note info small">¿Perdiste una sesión? Seguí con la siguiente prevista: no hagas dos entrenamientos juntos.</div>' : '';
 }
 
 // ---------- Pantalla: Entreno ----------
@@ -215,47 +255,53 @@ function viewEntreno() {
   const planned = scheduledRoutine(db.settings.startDate, d);
   const done = db.sessions.find((s) => s.date === d);
   const suggestion = planned || nextRoutine();
+  const other = suggestion === 'A' ? 'B' : 'A';
   const rec = ui.recovery;
 
   let action = '';
   if (rec === 'mal') {
-    action = `<div class="note warn">Dormiste muy poco o estás agotado: reducí una serie por ejercicio o reemplazá la sesión por descanso/caminata suave.</div>
+    action = `<div class="note warn small">Con poco descanso conviene reducir una serie por ejercicio o cambiar la sesión por descanso o caminata suave.</div>
       <div class="stack">
-        <button class="btn primary block" data-action="start" data-r="${suggestion}" data-reduced="1">Rutina ${suggestion} reducida (−1 serie)</button>
-        <button class="btn block" data-action="rest-instead">Cambiar por descanso / caminata</button>
+        <button class="btn primary block lg" data-action="start" data-r="${suggestion}" data-reduced="1">${ICON.play} Rutina ${suggestion} reducida</button>
+        <button class="btn block" data-action="rest-instead">Mejor descanso o caminata</button>
       </div>`;
   } else if (rec) {
-    action = `<button class="btn primary block" data-action="start" data-r="${suggestion}">Empezar Rutina ${suggestion}</button>
-      <p class="center small"><button class="btn sm" data-action="start" data-r="${suggestion === 'A' ? 'B' : 'A'}">o hacer Rutina ${suggestion === 'A' ? 'B' : 'A'}</button></p>`;
+    action = `<button class="btn primary block lg" data-action="start" data-r="${suggestion}">${ICON.play} Empezar Rutina ${suggestion}</button>
+      <button class="btn ghost block" data-action="start" data-r="${other}">Hacer Rutina ${other} en su lugar</button>`;
   }
 
   const recent = [...db.sessions].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 15);
+  const routineCard = (r) => `<div class="routine-card ${r === suggestion ? 'on' : ''}">
+      <div class="routine-letter">${r}</div>
+      <ol>${ROUTINES[r].map((id) => { const e = EXERCISES[id]; return `<li><span>${e.name}</span><small>${e.sets}×${repText(e).replace(' por pierna', '/p')}</small></li>`; }).join('')}</ol>
+    </div>`;
   return `
-    <h1>Entreno</h1>
-    <p class="subtitle">${planned ? `Hoy toca Rutina ${planned}` : `Hoy no hay sesión prevista · próxima: Rutina ${suggestion}`}</p>
-    ${done ? `<div class="note ok">Ya registraste la Rutina ${done.routine} hoy.</div>` : ''}
+    <header class="page-head"><div><p class="eyebrow">${planned ? 'Hoy toca' : 'Próxima sesión'}</p><h1>Rutina ${suggestion}</h1></div></header>
+    ${done ? `<div class="note ok small">Ya registraste la Rutina ${done.routine} hoy. ¡Buen trabajo!</div>` : ''}
     ${fatigueHTML()}
-    ${!planned ? '<div class="note info small">Plan: lunes, miércoles y sábado. No agregues un cuarto día hasta llevar varias semanas recuperándote bien.</div>' : ''}
-    <div class="card">
+    ${!planned && !done ? '<div class="note info small">Hoy no hay sesión prevista (lunes, miércoles y sábado). No sumes un cuarto día hasta llevar varias semanas recuperándote bien.</div>' : ''}
+    <section class="card">
       <h2>¿Cómo llegás hoy?</h2>
-      <div class="chips">
-        ${[['bien', '😀 Bien recuperado'], ['regular', '😐 Regular'], ['mal', '😫 Dormí muy poco / agotado']].map(([k, l]) => `<button class="chip ${rec === k ? 'on' : ''}" data-action="recovery" data-v="${k}">${l}</button>`).join('')}
+      <div class="choices">
+        ${[['bien', '😀', 'Bien'], ['regular', '😐', 'Regular'], ['mal', '😫', 'Agotado']].map(([k, e, l]) => `<button class="choice ${rec === k ? 'on' : ''}" data-action="recovery" data-v="${k}"><span>${e}</span>${l}</button>`).join('')}
       </div>
-      <div style="margin-top:12px">${action || '<p class="muted small">Elegí una opción para empezar.</p>'}</div>
-    </div>
-    <div class="card">
+      <div class="start-area">${action || '<p class="muted small center">Elegí cómo te sentís para empezar.</p>'}</div>
+    </section>
+    <section class="card">
       <h2>Rutinas</h2>
-      ${['A', 'B'].map((r) => `<h3>Rutina ${r}</h3><ol class="plain small">${ROUTINES[r].map((id) => {
-        const e = EXERCISES[id];
-        return `<li>${e.name} — ${e.sets} × ${repText(e)} <span class="muted">(${restText(e.rest)})</span></li>`;
-      }).join('')}</ol>`).join('')}
-    </div>
-    <div class="card">
+      <div class="routines">${routineCard('A')}${routineCard('B')}</div>
+    </section>
+    <section class="card">
       <h2>Historial</h2>
       ${recent.length ? `<ul class="list">${recent.map((s) => `<li><a class="item" href="#/sesion/${s.id}">
-        <span><b>Rutina ${s.routine}</b>${s.reduced ? ' <span class="muted small">(reducida)</span>' : ''}<br><span class="muted small">${longDate(s.date)} · semana ${s.week}</span></span><span class="chev"></span></a></li>`).join('')}</ul>`
-        : '<p class="muted small">Todavía no hay sesiones registradas.</p>'}
-    </div>`;
+        <span class="hist-letter">${s.routine}</span>
+        <span class="grow"><b>Rutina ${s.routine}</b>${s.reduced ? ' <span class="pill sm">reducida</span>' : ''}<br><span class="muted small">${cap(longDate(s.date))} · semana ${s.week}${s.durationMin ? ` · ${s.durationMin} min` : ''}</span></span><span class="chev"></span></a></li>`).join('')}</ul>`
+        : emptyState('🏋️', 'Todavía no hay sesiones', 'Tu primera sesión aparecerá acá.')}
+    </section>`;
+}
+
+function emptyState(icon, title, text) {
+  return `<div class="empty"><span>${icon}</span><b>${title}</b><p>${text}</p></div>`;
 }
 
 function nextRoutine() {
@@ -276,7 +322,7 @@ function newDraft(routine, reduced, date = today()) {
       const last = lastExerciseLog(db.sessions, id, date);
       const planned = Math.max(1, ex.sets - (reduced ? 1 : 0));
       return {
-        id, plannedSets: planned, load: last && last.load ? last.load : '', variant: last?.variant || '', notes: '',
+        id, plannedSets: planned, load: last ? (last.load || '') : ex.startLoad || '', variant: last?.variant || '', notes: '',
         sets: Array.from({ length: planned }, () => ({ reps: '', rir: '', done: false })),
       };
     }),
@@ -286,64 +332,87 @@ function newDraft(routine, reduced, date = today()) {
 function viewSession() {
   const dr = db.draft;
   const warmDone = dr.warmup.filter(Boolean).length;
+  const allSets = dr.exercises.flatMap((e) => e.sets);
+  const setsDone = allSets.filter((s) => s.done).length;
+  const exDone = dr.exercises.filter((e) => e.sets.length && e.sets.every((s) => s.done)).length;
+  const current = dr.exercises.findIndex((e) => !e.sets.every((s) => s.done));
+
   const cards = dr.exercises.map((e, i) => {
     const ex = EXERCISES[e.id];
     const last = lastExerciseLog(db.sessions, e.id, dr.date, dr.editingId);
     const adv = progressionAdvice(ex, last, ex.loaded ? loadsMap() : null);
-    const complete = e.sets.every((s) => s.done);
-    const lastTxt = last ? `Última (${shortDate(last.date)}): ${loadText(last.load)}${last.variant ? ` · ${esc(last.variant)}` : ''} · ${last.sets.map((s) => s.reps || '–').join(' / ')}` : 'Sin registros anteriores';
-    return `<section class="card ex ${complete ? 'complete' : ''}" id="ex-${i}">
-      <div class="ex-head"><div class="grow"><h2>${ex.name}</h2>
-        <div class="ex-meta">${e.plannedSets} × ${repText(ex)} · descanso ${restText(ex.rest)}</div></div><span class="ex-num">${i + 1}</span></div>
-      <div class="small muted">${lastTxt}</div>
+    const complete = e.sets.length > 0 && e.sets.every((s) => s.done);
+    const open = !complete || ui.openEx.has(i);
+    const summary = `${Number(e.load) > 0 ? `${fmt(e.load, Number(e.load) % 1 ? 1 : 0)} kg · ` : ''}${e.sets.map((s) => s.reps || '–').join(' / ')}`;
+    const head = `<button class="ex-head" data-action="ex-toggle" data-i="${i}" ${complete ? '' : 'tabindex="-1"'}>
+        <span class="ex-num">${complete ? ICON.check : i + 1}</span>
+        <span class="grow"><span class="ex-name">${ex.name}</span>
+        <span class="ex-meta">${complete && !open ? summary : `${e.plannedSets} × ${repText(ex)} · descanso ${restText(ex.rest)}`}</span></span>
+        ${complete ? `<span class="chev ${open ? 'up' : ''}"></span>` : ''}</button>`;
+    if (!open) return `<section class="card ex complete collapsed" id="ex-${i}">${head}</section>`;
+
+    return `<section class="card ex ${complete ? 'complete' : ''} ${i === current ? 'current' : ''}" id="ex-${i}">
+      ${head}
+      ${last ? `<div class="ex-last"><span class="pill sm">Última vez</span> ${loadText(last.load)}${last.variant ? ` · ${esc(last.variant)}` : ''} · ${last.sets.map((s) => s.reps || '–').join(' / ')}</div>` : ''}
       <div class="note ${adv.level} small">${esc(adv.text)}</div>
       <div class="grid2">
-        <label class="field"><span>${ex.loaded ? `Carga (kg, máx. ${MAX_LOAD_KG})` : 'Lastre (kg, opcional)'}</span>
-          <input inputmode="decimal" data-bind="load" data-i="${i}" value="${esc(e.load)}" placeholder="${ex.loaded ? 'kg' : '0'}">
-          ${ex.loaded ? `<span class="small" id="plates-${i}">${esc(plateHint(e.load))}</span>` : ''}</label>
+        <label class="field"><span>${ex.loaded ? 'Carga (kg)' : 'Lastre (kg)'}</span>
+          <input inputmode="decimal" data-bind="load" data-i="${i}" value="${esc(e.load)}" placeholder="${ex.loaded ? 'kg' : 'opcional'}">
+          ${ex.loaded ? `<span class="hint" id="plates-${i}">${esc(plateHint(e.load))}</span>` : ''}</label>
         <label class="field"><span>Variante</span>
           <input data-bind="variant" data-i="${i}" value="${esc(e.variant)}" placeholder="${ex.loaded ? 'p. ej. bajada 3 s' : 'p. ej. inclinadas'}"></label>
       </div>
-      <div class="set-row small muted" style="margin-top:10px"><span></span><span>Reps${ex.perSide ? ' / pierna' : ''}</span><span>En reserva</span><span></span></div>
-      ${e.sets.map((st, j) => `<div class="set-row">
-        <span class="lbl">Serie ${j + 1}</span>
-        <input inputmode="numeric" data-bind="reps" data-i="${i}" data-j="${j}" value="${esc(st.reps)}" placeholder="${last?.sets[j]?.reps || ex.repMin}" aria-label="Repeticiones serie ${j + 1}">
-        <select data-bind="rir" data-i="${i}" data-j="${j}" aria-label="Repeticiones en reserva serie ${j + 1}">
-          ${['', '0', '1', '2', '3', '4+'].map((v) => `<option value="${v}" ${String(st.rir) === v ? 'selected' : ''}>${v === '' ? 'RIR' : v}</option>`).join('')}
-        </select>
-        <button class="check ${st.done ? 'on' : ''}" data-action="set-done" data-i="${i}" data-j="${j}" aria-label="Serie hecha">✓</button>
-      </div>`).join('')}
-      <div class="row"><button class="btn sm" data-action="set-add" data-i="${i}">+ Serie</button>
-        ${e.sets.length > 1 ? `<button class="btn sm" data-action="set-remove" data-i="${i}">− Serie</button>` : ''}
-        <button class="btn sm" data-action="timer-start" data-sec="${ex.rest[0]}">⏱ ${restText([ex.rest[0], ex.rest[0]])}</button></div>
-      <details><summary>Técnica</summary><ul class="plain small">${ex.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>
-      <details ${e.notes ? 'open' : ''}><summary>Notas (técnica, molestias)</summary>
+      <div class="sets">
+        <div class="set-row set-head"><span>Serie</span><span>Reps${ex.perSide ? ' por pierna' : ''}</span><span>Reserva</span><span></span></div>
+        ${e.sets.map((st, j) => `<div class="set-row ${st.done ? 'done' : ''}">
+          <span class="set-n">${j + 1}</span>
+          <div class="reps-step">
+            <button data-action="rep-step" data-i="${i}" data-j="${j}" data-d="-1" aria-label="Menos">${ICON.minus}</button>
+            <input inputmode="numeric" data-bind="reps" data-i="${i}" data-j="${j}" value="${esc(st.reps)}" placeholder="${last?.sets[j]?.reps || ex.repMin}" aria-label="Repeticiones serie ${j + 1}">
+            <button data-action="rep-step" data-i="${i}" data-j="${j}" data-d="1" aria-label="Más">${ICON.plus}</button>
+          </div>
+          <select data-bind="rir" data-i="${i}" data-j="${j}" aria-label="Repeticiones en reserva serie ${j + 1}">
+            ${['', '0', '1', '2', '3', '4+'].map((v) => `<option value="${v}" ${String(st.rir) === v ? 'selected' : ''}>${v === '' ? '–' : v}</option>`).join('')}
+          </select>
+          <button class="check ${st.done ? 'on' : ''}" data-action="set-done" data-i="${i}" data-j="${j}" aria-label="Marcar serie ${j + 1} como hecha">${ICON.check}</button>
+        </div>`).join('')}
+      </div>
+      <div class="ex-tools">
+        <button class="btn sm ghost" data-action="set-add" data-i="${i}">+ Serie</button>
+        ${e.sets.length > 1 ? `<button class="btn sm ghost" data-action="set-remove" data-i="${i}">− Serie</button>` : ''}
+        <button class="btn sm ghost" data-action="timer-start" data-sec="${ex.rest[0]}">${ICON.clock} ${restText([ex.rest[0], ex.rest[0]])}</button>
+      </div>
+      <details><summary>Cómo hacerlo bien</summary><ul class="plain small">${ex.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>
+      <details ${e.notes ? 'open' : ''}><summary>Notas y molestias</summary>
         <textarea data-bind="exnotes" data-i="${i}" placeholder="Opcional">${esc(e.notes)}</textarea></details>
     </section>`;
   }).join('');
 
   return `
-    <h1>Rutina ${dr.routine}${dr.reduced ? ' <span class="muted small">reducida</span>' : ''}</h1>
-    <p class="subtitle">${longDate(dr.date)} · semana ${dr.week}${dr.editingId ? ' · editando' : ''}</p>
-    <div class="note info small">Terminá cada serie con 1–3 repeticiones en reserva. Si la técnica se deteriora, la serie termina.</div>
-    <div class="card">
-      <details ${warmDone < WARMUP.length ? 'open' : ''}><summary><b>Calentamiento</b> · ${warmDone}/${WARMUP.length}</summary>
-        ${WARMUP.map((w, k) => `<label class="checkline"><input type="checkbox" data-bind="warmup" data-k="${k}" ${dr.warmup[k] ? 'checked' : ''}><span>${esc(w)}</span></label>`).join('')}
-        <p class="muted small">El calentamiento debe preparar, no cansar.</p>
-      </details>
+    <div class="session-top">
+      <div class="row between"><div><span class="eyebrow">${cap(longDate(dr.date))} · semana ${dr.week}${dr.editingId ? ' · editando' : ''}</span>
+        <h1>Rutina ${dr.routine}${dr.reduced ? ' <span class="pill sm">reducida</span>' : ''}</h1></div>
+        <span class="session-count"><b>${exDone}</b>/${dr.exercises.length}</span></div>
+      <div class="progress"><span style="width:${allSets.length ? (setsDone / allSets.length) * 100 : 0}%"></span></div>
     </div>
+    <section class="card warmup">
+      <details ${warmDone < WARMUP.length && setsDone === 0 ? 'open' : ''}><summary><b>🔥 Calentamiento</b> <span class="pill sm">${warmDone}/${WARMUP.length}</span></summary>
+        <div class="warm-list">${WARMUP.map((w, k) => `<label class="warm-item ${dr.warmup[k] ? 'on' : ''}"><input type="checkbox" data-bind="warmup" data-k="${k}" ${dr.warmup[k] ? 'checked' : ''}><span>${esc(w)}</span></label>`).join('')}</div>
+        <p class="muted small">Debe preparar, no cansar. Terminá cada serie con 1–3 repeticiones en reserva.</p>
+      </details>
+    </section>
     ${cards}
-    <div class="card">
-      <h2>Terminar</h2>
-      <label class="field"><span>Energía general (1–5)</span></label>
-      <div class="rating">${[1, 2, 3, 4, 5].map((n) => `<button data-action="energy" data-v="${n}" class="${dr.energy === n ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <label class="field" style="margin-top:10px"><span>Notas de la sesión</span>
+    <section class="card">
+      <h2>Terminar sesión</h2>
+      <span class="field-label">¿Cómo fue tu energía?</span>
+      <div class="rating">${[1, 2, 3, 4, 5].map((n) => `<button data-action="energy" data-v="${n}" class="${dr.energy === n ? 'on' : ''}">${['😩', '😕', '😐', '🙂', '💪'][n - 1]}<small>${n}</small></button>`).join('')}</div>
+      <label class="field" style="margin-top:12px"><span>Notas de la sesión</span>
         <textarea data-bind="notes" placeholder="Sueño, energía, molestias…">${esc(dr.notes)}</textarea></label>
-      <div class="stack" style="margin-top:12px">
-        <button class="btn primary block" data-action="finish">Guardar sesión</button>
-        <button class="btn danger block" data-action="discard">${dr.editingId ? 'Cancelar edición' : 'Descartar sesión'}</button>
+      <div class="stack" style="margin-top:14px">
+        <button class="btn primary block lg" data-action="finish">${ICON.check} Guardar sesión</button>
+        <button class="btn ghost danger block" data-action="discard">${dr.editingId ? 'Cancelar edición' : 'Descartar sesión'}</button>
       </div>
-    </div>`;
+    </section>`;
 }
 
 function viewSessionDetail(id) {
@@ -368,7 +437,7 @@ function viewSessionDetail(id) {
 function viewProgreso() {
   const tabs = [['ejercicios', 'Ejercicios'], ['peso', 'Peso'], ['tests', 'Tests'], ['medidas', 'Medidas']];
   const body = { ejercicios: progEjercicios, peso: progPeso, tests: progTests, medidas: progMedidas }[ui.progressTab]();
-  return `<h1>Progreso</h1><p class="subtitle">El progreso se mide durante semanas, no de un día para otro.</p>
+  return `<header class="page-head"><div><p class="eyebrow">Se mide en semanas, no en días</p><h1>Progreso</h1></div></header>
     <div class="seg">${tabs.map(([k, l]) => `<button data-action="ptab" data-v="${k}" class="${ui.progressTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${body}`;
 }
@@ -456,21 +525,23 @@ function viewComida() {
   const t = dayTotals(entries);
   const s = db.settings;
   const foods = [...db.customFoods.map((f) => ({ ...f, custom: true })), ...QUICK_FOODS];
-  return `<h1>Comida</h1>
+  return `<header class="page-head"><div><p class="eyebrow">≈${s.kcal} kcal · ${s.proteinMin}–${s.proteinMax} g proteína</p><h1>Comida</h1></div></header>
     <div class="row between" style="margin-bottom:12px">
       <button class="btn sm" data-action="food-day" data-d="-1" aria-label="Día anterior">‹</button>
-      <b style="text-transform:capitalize">${d === today() ? 'Hoy, ' : ''}${longDate(d)}</b>
+      <b>${d === today() ? 'Hoy · ' : ''}${cap(longDate(d))}</b>
       <button class="btn sm" data-action="food-day" data-d="1" aria-label="Día siguiente" ${d >= today() ? 'disabled' : ''}>›</button>
     </div>
     <div class="card">
-      ${bar('Calorías', t.kcal, s.kcal, s.kcal, 'kcal')}
-      ${bar('Proteína', t.protein, s.proteinMin, s.proteinMax, 'g')}
-      ${bar('Grasas', t.fat, s.fatMin, s.fatMax, 'g')}
-      <p class="small muted">Carbohidratos: el resto de las calorías. Valores aproximados: ajustá con etiquetas.</p>
-      <h3>Agua</h3>${waterStepper(d)}
+      <div class="rings">
+        ${ring(t.kcal, s.kcal, { label: 'Calorías', unit: 'kcal', tone: 'kcal' })}
+        ${ring(t.protein, s.proteinMin, { label: 'Proteína', unit: 'g', tone: 'protein' })}
+        ${ring(t.fat, s.fatMin, { label: 'Grasas', unit: 'g', tone: 'fat' })}
+      </div>
+      <p class="small muted center" style="margin-top:10px">Faltan <b>${fmt(Math.max(0, s.kcal - t.kcal), 0)} kcal</b> y <b>${fmt(Math.max(0, s.proteinMin - t.protein), 0)} g</b> de proteína. Carbohidratos: el resto. Valores aproximados.</p>
+      ${waterStepper(d)}
     </div>
     <div class="card"><h2>Agregar rápido</h2>
-      <div class="food-grid">${foods.map((f, i) => `<button data-action="food-quick" data-i="${i}">${esc(f.name)}${f.custom ? ' ★' : ''}<small>${fmt(f.kcal, 0)} kcal · ${fmt(f.protein, 0)} g prot.</small></button>`).join('')}</div>
+      <div class="food-grid">${foods.map((f, i) => `<button data-action="food-quick" data-i="${i}"><span class="food-icon">${f.icon || (f.custom ? '⭐' : '🍽️')}</span><span class="food-name">${esc(f.name)}</span><small>${fmt(f.kcal, 0)} kcal · ${fmt(f.protein, 0)} g prot.</small></button>`).join('')}</div>
     </div>
     <div class="card"><h2>Otro alimento</h2>
       <label class="field"><span>Nombre</span><input id="f-name" placeholder="p. ej. Licuado de banana y avena"></label>
@@ -498,13 +569,14 @@ function viewComida() {
 // ---------- Pantalla: Más ----------
 function viewMas() {
   const items = [
-    ['#/semana', '📋 Revisión semanal', 'Lista de control y resumen para copiar'],
-    ['#/guia', '📖 Guía del plan', 'Técnica, horarios, seguridad, sueño, suplementos'],
-    ['#/ajustes', '⚙️ Ajustes y copia de seguridad', 'Fecha de inicio, objetivos, exportar/importar'],
+    ['#/semana', '📋', 'Revisión semanal', 'Lista de control y resumen para copiar'],
+    ['#/guia', '📖', 'Guía del plan', 'Técnica, horarios, seguridad, sueño'],
+    ['#/ajustes', '⚙️', 'Ajustes', 'Fecha de inicio, objetivos, discos, copias'],
   ];
-  return `<h1>Más</h1><p class="subtitle">Herramientas y referencia</p>
-    <div class="card"><ul class="list">${items.map(([h, t, d]) => `<li><a class="item" href="${h}"><span><b>${t}</b><br><span class="small muted">${d}</span></span><span class="chev"></span></a></li>`).join('')}</ul></div>
-    <div class="card"><h2>Sueño</h2>${sleepSummary()}</div>`;
+  return `<header class="page-head"><div><p class="eyebrow">Herramientas</p><h1>Más</h1></div></header>
+    <section class="card menu">${items.map(([h, i, t, d]) => `<a class="menu-item" href="${h}"><span class="menu-icon">${i}</span>
+      <span class="grow"><b>${t}</b><span>${d}</span></span><span class="chev"></span></a>`).join('')}</section>
+    <section class="card"><div class="card-title"><h2>Sueño</h2><span class="pill">objetivo 7–9 h</span></div>${sleepSummary()}</section>`;
 }
 
 function sleepSummary() {
@@ -533,7 +605,7 @@ function viewSemana() {
   };
   const field = (k, label, ph) => `<label class="field" style="margin-top:8px"><span>${label}</span><textarea data-bind="weekly" data-k="${k}" data-w="${w}" placeholder="${ph}">${esc(rec[k] || '')}</textarea></label>`;
   const rating = (k, label) => `<label class="field" style="margin-top:8px"><span>${label}</span></label><div class="rating">${[1, 2, 3, 4, 5].map((n) => `<button data-action="weekly-rate" data-k="${k}" data-w="${w}" data-v="${n}" class="${rec[k] === n ? 'on' : ''}">${n}</button>`).join('')}</div>`;
-  return `<a class="back" href="#/mas">‹ Más</a><h1>Revisión semanal</h1>
+  return `<a class="back" href="#/mas">‹ Más</a><header class="page-head"><div><h1>Revisión semanal</h1></div></header>
     <div class="row between" style="margin:8px 0 12px">
       <button class="btn sm" data-action="week-nav" data-d="-1" ${w <= 1 ? 'disabled' : ''}>‹</button>
       <b>Semana ${w} · ${shortDate(st.dates[0])}–${shortDate(st.dates[6])}</b>
@@ -602,7 +674,7 @@ Objetivo de la próxima semana: ${rec.nextGoal || ''}`;
 function viewGuia() {
   const tl = (rows) => `<ul class="timeline">${rows.map(([h, t]) => `<li><b>${h}</b><span>${t}</span></li>`).join('')}</ul>`;
   const sec = (title, body, open = false) => `<div class="card"><details ${open ? 'open' : ''}><summary><b>${title}</b></summary>${body}</details></div>`;
-  return `<a class="back" href="#/mas">‹ Más</a><h1>Guía del plan</h1><p class="subtitle">Plan personal de hipertrofia en casa · v1.0</p>
+  return `<a class="back" href="#/mas">‹ Más</a><header class="page-head"><div><h1>Guía del plan</h1></div></header><p class="subtitle">Plan personal de hipertrofia en casa · v1.0</p>
     ${sec('Estructura semanal', `<p class="small">3 sesiones: lunes, miércoles y sábado. Martes y viernes: descanso o caminata suave. Jueves y domingo: descanso.</p>
       <table class="t"><thead><tr><th>Semana</th><th>Lun</th><th>Mié</th><th>Sáb</th></tr></thead><tbody>
       <tr><td>Impar (1, 3…)</td><td>A</td><td>B</td><td>A</td></tr><tr><td>Par (2, 4…)</td><td>B</td><td>A</td><td>B</td></tr></tbody></table>
@@ -632,7 +704,7 @@ function viewGuia() {
 function viewAjustes() {
   const s = db.settings;
   const num = (k, label) => `<label class="field"><span>${label}</span><input inputmode="decimal" data-bind="setting" data-k="${k}" value="${fmt(s[k], s[k] % 1 ? 1 : 0)}"></label>`;
-  return `<a class="back" href="#/mas">‹ Más</a><h1>Ajustes</h1>
+  return `<a class="back" href="#/mas">‹ Más</a><header class="page-head"><div><h1>Ajustes</h1></div></header>
     <div class="card"><h2>Plan</h2>
       <label class="field"><span>Fecha de inicio (se usa el lunes de esa semana)</span><input type="date" data-bind="setting-date" value="${s.startDate}"></label>
       <p class="small muted">Semana actual: ${curWeek() || '—'} · ${esc(phaseFor(curWeek()).name)}</p></div>
@@ -658,7 +730,7 @@ function viewAjustes() {
         <input type="file" id="import-file" accept="application/json,.json" hidden data-bind="import">
         <button class="btn danger block" data-action="reset">Borrar todos los datos</button>
       </div></div>
-    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.1</p>`;
+    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.2</p>`;
 }
 
 function platesSummary() {
@@ -676,12 +748,20 @@ const routes = {
 };
 const tabOf = { semana: 'mas', guia: 'mas', ajustes: 'mas', sesion: 'entreno' };
 
+let lastRoute = null;
 function render({ keepScroll = false } = {}) {
   const hash = location.hash.replace(/^#\/?/, '') || 'hoy';
   const [name, param] = hash.split('/');
   const y = window.scrollY;
   const view = name === 'sesion' ? () => viewSessionDetail(param) : routes[name] || viewHoy;
-  $('#view').innerHTML = view();
+  const main = $('#view');
+  main.innerHTML = view();
+  if (name !== lastRoute) {
+    main.classList.remove('enter');
+    void main.offsetWidth; // reinicia la animación
+    main.classList.add('enter');
+    lastRoute = name;
+  }
   const tab = tabOf[name] || (routes[name] ? name : 'hoy');
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   if (keepScroll) window.scrollTo(0, y);
@@ -783,6 +863,7 @@ const actions = {
   recovery(el) { ui.recovery = el.dataset.v; render({ keepScroll: true }); },
   start(el) {
     db.draft = newDraft(el.dataset.r, el.dataset.reduced === '1');
+    ui.openEx.clear();
     db.draft.recovery = ui.recovery;
     ui.recovery = null;
     commit(); requestPersistence(); syncWakeLock(); render(); window.scrollTo(0, 0);
@@ -803,8 +884,29 @@ const actions = {
     }
     st.done = !st.done;
     commit();
+    const finished = st.done && e.sets.every((x) => x.done);
+    if (finished) ui.openEx.delete(Number(el.dataset.i));
     if (st.done) timerStart(EXERCISES[e.id].rest[0]);
+    navigator.vibrate?.(15);
     render({ keepScroll: true });
+    if (finished) document.getElementById(`ex-${Number(el.dataset.i) + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  },
+  'ex-toggle'(el) {
+    const i = Number(el.dataset.i);
+    const e = db.draft.exercises[i];
+    if (!e.sets.every((x) => x.done)) return;
+    if (ui.openEx.has(i)) ui.openEx.delete(i); else ui.openEx.add(i);
+    render({ keepScroll: true });
+  },
+  'rep-step'(el) {
+    const e = db.draft.exercises[el.dataset.i];
+    const st = e.sets[el.dataset.j];
+    const input = document.querySelector(`input[data-bind="reps"][data-i="${el.dataset.i}"][data-j="${el.dataset.j}"]`);
+    const base = parseNum(st.reps) ?? parseNum(input?.placeholder) ?? 0;
+    const next = Math.max(0, (parseNum(st.reps) === null ? base : base + Number(el.dataset.d)));
+    st.reps = String(next);
+    if (input) input.value = st.reps;
+    commit();
   },
   'set-add'(el) { db.draft.exercises[el.dataset.i].sets.push({ reps: '', rir: '', done: false }); commit(); render({ keepScroll: true }); },
   'set-remove'(el) { db.draft.exercises[el.dataset.i].sets.pop(); commit(); render({ keepScroll: true }); },

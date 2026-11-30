@@ -30,7 +30,7 @@ export const EXERCISES = {
   },
   remo: {
     name: 'Remo inclinado con barra', sets: 3, repMin: 10, repMax: 15, rest: [120, 120],
-    loaded: true, perSide: false,
+    loaded: true, startLoad: 20, perSide: false,
     tips: [
       'Flexionar ligeramente las rodillas.',
       'Llevar la cadera hacia atrás y mantener la espalda neutra.',
@@ -42,7 +42,7 @@ export const EXERCISES = {
   },
   rumano: {
     name: 'Peso muerto rumano con barra', sets: 2, repMin: 12, repMax: 15, rest: [120, 120],
-    loaded: true, perSide: false,
+    loaded: true, startLoad: 20, perSide: false,
     tips: [
       'Rodillas ligeramente flexionadas.',
       'Llevar la cadera hacia atrás.',
@@ -54,7 +54,7 @@ export const EXERCISES = {
   },
   curl: {
     name: 'Curl de bíceps con barra', sets: 2, repMin: 10, repMax: 15, rest: [60, 90],
-    loaded: true, perSide: false,
+    loaded: true, startLoad: 10, perSide: false,
     tips: [
       'Codos cerca del torso.',
       'Evitar balancear la espalda.',
@@ -230,22 +230,22 @@ export const MEALS_EXAMPLE = [
 
 // Valores aproximados por porción (varían según marca y cocción).
 export const QUICK_FOODS = [
-  { name: 'Huevo (1 u.)', kcal: 72, protein: 6.3, fat: 4.8 },
-  { name: 'Pan (80 g / 2 tostadas)', kcal: 210, protein: 7, fat: 2.5 },
-  { name: 'Leche (250 ml)', kcal: 150, protein: 8, fat: 8 },
-  { name: 'Banana (1 u.)', kcal: 105, protein: 1.3, fat: 0.4 },
-  { name: 'Pollo cocido (150 g)', kcal: 250, protein: 45, fat: 6 },
-  { name: 'Arroz cocido (250 g)', kcal: 325, protein: 6.5, fat: 0.7 },
-  { name: 'Aceite (1 cda)', kcal: 120, protein: 0, fat: 13.5 },
-  { name: 'Yogur natural (200 g)', kcal: 125, protein: 7, fat: 6.5 },
-  { name: 'Avena (40 g)', kcal: 150, protein: 5.3, fat: 2.8 },
-  { name: 'Fruta (1 u.)', kcal: 80, protein: 0.5, fat: 0.3 },
-  { name: 'Carne picada (150 g cocida)', kcal: 375, protein: 39, fat: 24 },
-  { name: 'Papa/batata (300 g)', kcal: 240, protein: 6, fat: 0.3 },
-  { name: 'Lentejas/porotos cocidos (200 g)', kcal: 230, protein: 17, fat: 0.8 },
-  { name: 'Atún en lata (120 g)', kcal: 140, protein: 30, fat: 1.5 },
-  { name: 'Queso (30 g)', kcal: 110, protein: 7, fat: 9 },
-  { name: 'Ricota (100 g)', kcal: 150, protein: 10, fat: 11 },
+  { icon: '🥚', name: 'Huevo (1 u.)', kcal: 72, protein: 6.3, fat: 4.8 },
+  { icon: '🍞', name: 'Pan (80 g / 2 tostadas)', kcal: 210, protein: 7, fat: 2.5 },
+  { icon: '🥛', name: 'Leche (250 ml)', kcal: 150, protein: 8, fat: 8 },
+  { icon: '🍌', name: 'Banana (1 u.)', kcal: 105, protein: 1.3, fat: 0.4 },
+  { icon: '🍗', name: 'Pollo cocido (150 g)', kcal: 250, protein: 45, fat: 6 },
+  { icon: '🍚', name: 'Arroz cocido (250 g)', kcal: 325, protein: 6.5, fat: 0.7 },
+  { icon: '🫒', name: 'Aceite (1 cda)', kcal: 120, protein: 0, fat: 13.5 },
+  { icon: '🥣', name: 'Yogur natural (200 g)', kcal: 125, protein: 7, fat: 6.5 },
+  { icon: '🌾', name: 'Avena (40 g)', kcal: 150, protein: 5.3, fat: 2.8 },
+  { icon: '🍎', name: 'Fruta (1 u.)', kcal: 80, protein: 0.5, fat: 0.3 },
+  { icon: '🥩', name: 'Carne picada (150 g cocida)', kcal: 375, protein: 39, fat: 24 },
+  { icon: '🥔', name: 'Papa/batata (300 g)', kcal: 240, protein: 6, fat: 0.3 },
+  { icon: '🫘', name: 'Lentejas/porotos cocidos (200 g)', kcal: 230, protein: 17, fat: 0.8 },
+  { icon: '🐟', name: 'Atún en lata (120 g)', kcal: 140, protein: 30, fat: 1.5 },
+  { icon: '🧀', name: 'Queso (30 g)', kcal: 110, protein: 7, fat: 9 },
+  { icon: '🥄', name: 'Ricota (100 g)', kcal: 150, protein: 10, fat: 11 },
 ];
 
 export const WEEKLY_CHECKS = [
@@ -270,6 +270,6 @@ export const DEFAULT_SETTINGS = {
   fatMin: 65,
   fatMax: 80,
   waterGoal: 8,
-  plates: '',        // inventario de discos, p. ej. "2x5 4x2,5"
+  plates: '4x5',     // inventario de discos: 4 discos de 5 kg
   lastBackup: null,  // fecha ISO de la última exportación
 };
