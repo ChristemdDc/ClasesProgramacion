@@ -1,0 +1,11 @@
+{
+  "name": "hipertrofia-en-casa",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PWA para seguir el plan personal de hipertrofia en casa",
+  "scripts": {
+    "test": "node --test",
+    "start": "python3 -m http.server 8000 -d docs"
+  }
+}

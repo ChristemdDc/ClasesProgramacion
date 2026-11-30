@@ -1,0 +1,119 @@
+# Plan de la app "Hipertrofia en casa"
+
+App móvil para seguir el *Plan personal de hipertrofia en casa* (12 semanas):
+entrenamientos, progresión, peso corporal, alimentación, sueño y revisión semanal.
+
+## 1. Decisiones técnicas
+
+| Decisión | Elección | Motivo |
+| --- | --- | --- |
+| Tipo de app | **PWA** (Progressive Web App) | Se instala en Android/iOS desde el navegador ("Añadir a pantalla de inicio"), funciona sin conexión y no requiere tiendas ni cuentas de desarrollador. |
+| Tecnología | HTML + CSS + JavaScript (módulos ES), sin dependencias | Nada que compilar, fácil de leer y modificar como ejercicio de programación. |
+| Datos | `localStorage` del teléfono | Privado: los datos no salen del móvil. Copia de seguridad manual en JSON (exportar/importar). |
+| Offline | Service Worker con caché de la app | Se usa en casa sin depender de la red. |
+| Publicación | GitHub Pages sirviendo la carpeta `docs/` | Gratis y con HTTPS (requisito para instalar una PWA). |
+
+## 2. Estructura del código
+
+```
+docs/                      ← la app (lo que se publica)
+  index.html               ← esqueleto + navegación inferior
+  manifest.webmanifest     ← nombre, iconos, colores (instalación)
+  sw.js                    ← service worker (modo sin conexión)
+  css/styles.css           ← estilos (modo claro/oscuro automático)
+  icons/                   ← iconos de la app
+  js/plan.js               ← el plan en datos: rutinas, ejercicios, técnica, horarios, objetivos
+  js/logic.js              ← lógica pura (calendario A/B, etapas, progresión, promedios) — con tests
+  js/store.js              ← carga/guardado y migración de datos
+  js/charts.js             ← gráficos SVG simples
+  js/app.js                ← pantallas e interacción
+tests/logic.test.mjs       ← tests de la lógica (node --test)
+```
+
+## 3. Funcionalidades (todas implementadas en la v1)
+
+### Hoy (inicio)
+- Semana actual (1–12), etapa (Adaptación, Construcción, Progresión, Evaluación) y su enfoque.
+- Qué toca hoy según el calendario: Lunes/Miércoles/Sábado con alternancia A-B-A / B-A-B;
+  martes y viernes "descanso o caminata suave"; jueves y domingo descanso.
+- Estado de la semana (sesiones hechas / pendientes / perdidas). Recordatorio: no recuperar
+  sesiones perdidas haciendo dos juntas.
+- Registro rápido: peso de la mañana, horas de sueño, vasos de agua.
+- Resumen de calorías y proteína del día frente al objetivo.
+- Aviso en las semanas de revisión (4, 8, 12).
+
+### Entreno
+- **Chequeo de recuperación** antes de empezar (bien / regular / mal). Si es "mal": sesión reducida
+  (−1 serie por ejercicio) o cambiar por descanso, como indica la regla de recuperación.
+- Calentamiento como lista de verificación.
+- Registro por ejercicio: carga (kg de discos, máx. 20 kg), variante, repeticiones y repeticiones en
+  reserva (RIR) por serie, notas de técnica/molestias.
+- Muestra la última vez que se hizo el ejercicio y una **sugerencia de progresión doble**
+  (sumar repeticiones → subir carga o variante más difícil; si ya se usan los 20 kg, progresar con
+  pausas o bajadas lentas).
+- **Temporizador de descanso** con la duración del plan, vibración y sonido al terminar.
+- Pantalla encendida durante la sesión (Wake Lock, si el móvil lo soporta).
+- El borrador se guarda constantemente: cerrar la app no pierde la sesión.
+- Historial de sesiones, detalle, edición y borrado.
+
+### Progreso
+- Gráfico e historial por ejercicio (carga y repeticiones totales).
+- Peso: registro, promedio semanal, ritmo de subida y **sugerencia de ajuste calórico**
+  (objetivo +0,1–0,25 kg/semana; ±100–150 kcal).
+- Tests cada 4 semanas: flexiones y dominadas máximas (con la línea base del plan).
+- Medidas corporales opcionales (cintura, pecho, brazo, muslo).
+
+### Comida
+- Totales del día vs. objetivo (≈2.400 kcal, 125–135 g de proteína, 65–80 g de grasa).
+- Alimentos rápidos con porciones del plan (valores aproximados y editables) + entrada libre +
+  alimentos frecuentes propios. Contador de agua.
+- Consejos para poco apetito y para antes/después de entrenar.
+
+### Más
+- **Revisión semanal**: lista de control del plan con datos calculados automáticamente
+  (sesiones, pesajes, días con proteína, sueño medio) + energía, apetito, molestias, logros
+  y objetivo. Botón para copiar el resumen con el formato de la plantilla del plan.
+- **Guía**: estructura, horario de mañana, calentamiento, técnica de cada ejercicio,
+  restricciones de seguridad, plan de 12 semanas, sueño, suplementos y principios.
+- **Ajustes**: fecha de inicio, peso de referencia, objetivos nutricionales, exportar/importar
+  copia de seguridad, borrar datos.
+
+## 4. Modelo de datos (localStorage, clave `hipertrofia.v1`)
+
+```js
+{
+  version: 1,
+  settings: { startDate, weightRef, kcal, proteinMin, proteinMax, fatMin, fatMax, waterGoal },
+  sessions: [{ id, date, routine: 'A'|'B', week, reduced, durationMin, energy, notes,
+               exercises: [{ id, load, variant, plannedSets, notes, sets: [{ reps, rir }] }] }],
+  draft: null | { ...sesión en curso },
+  rests:     { 'YYYY-MM-DD': 'walk' | 'rest' },
+  weights:   [{ date, kg }],
+  measures:  [{ date, waist, chest, arm, thigh }],
+  tests:     [{ date, pushups, pullups }],
+  nutrition: { 'YYYY-MM-DD': [{ name, kcal, protein, fat }] },
+  water:     { 'YYYY-MM-DD': vasos },
+  sleep:     { 'YYYY-MM-DD': horas },
+  weekly:    { '<n semana>': { checks, energy, appetite, issues, wins, nextGoal } },
+  customFoods: [{ name, kcal, protein, fat }]
+}
+```
+
+## 5. Hoja de ruta (posibles mejoras)
+
+1. Notificaciones de recordatorio (requiere servidor push o app nativa).
+2. Sincronización entre dispositivos (p. ej. con un backend o Google Drive).
+3. Fase 2 del plan: cuarto día de entrenamiento cuando la recuperación lo permita.
+4. Exportar historial a CSV/hoja de cálculo.
+
+## 6. Cómo publicarla e instalarla
+
+1. En GitHub: *Settings → Pages → Build and deployment → Deploy from a branch*, elegir la rama y
+   la carpeta **`/docs`**.
+2. Abrir la URL de GitHub Pages en el móvil.
+   - **Android (Chrome):** menú ⋮ → *Instalar app* / *Añadir a pantalla de inicio*.
+   - **iPhone (Safari):** botón compartir → *Añadir a pantalla de inicio*.
+3. Hacer una copia de seguridad (Más → Ajustes → Exportar) de vez en cuando.
+
+Para probarla en el ordenador: `npx serve docs` (o `python3 -m http.server -d docs`) y abrir
+`http://localhost:3000` / `:8000`. Tests: `node --test tests/`.
