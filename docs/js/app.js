@@ -7,7 +7,8 @@ import {
 import {
   todayISO, addDays, longDate, shortDate, dayName, weekNumber, weekDates, dayPlan, scheduledRoutine,
   phaseFor, isReviewWeek, lastExerciseLog, progressionAdvice, exerciseHistory, weeklyWeightAverages,
-  weightAdvice, dayTotals, weekStats, fmt, parseNum,
+  weightAdvice, dayTotals, weekStats, fmt, parseNum, plural, parsePlates, achievableLoads, detectPRs,
+  fatigueSignals, fourthDayReadiness, sessionsCSV, dailyCSV, calendarICS, daysBetween,
 } from './logic.js';
 import { load, save, defaults, migrate, clearAll, requestPersistence } from './store.js';
 import { lineChart } from './charts.js';
@@ -42,6 +43,51 @@ function toast(msg) {
 const restText = ([a, b]) => (a === b ? `${a >= 120 ? a / 60 + ' min' : a + ' s'}` : a >= 120 ? `${a / 60}–${b / 60} min` : `${a}–${b} s`);
 const repText = (ex) => `${ex.repMin === ex.repMax ? ex.repMin : `${ex.repMin}–${ex.repMax}`}${ex.perSide ? ' por pierna' : ''}`;
 const loadText = (load) => (Number(load) > 0 ? `${fmt(load, Number(load) % 1 ? 1 : 0)} kg` : 'peso corporal');
+
+function loadsMap() {
+  const plates = parsePlates(db.settings.plates);
+  return plates.length >= 2 ? achievableLoads(plates) : null;
+}
+function plateHint(load) {
+  const loads = loadsMap();
+  const n = parseNum(load);
+  if (!loads || !(n > 0)) return '';
+  const side = loads.get(Math.round(n * 100) / 100);
+  if (side) return `Por lado: ${side.map((x) => fmt(x, x % 1 ? 1 : 0)).join(' + ')} kg`;
+  return `⚠️ ${fmt(n, n % 1 ? 1 : 0)} kg no se arma en pares con tus discos`;
+}
+function downloadFile(name, content, type) {
+  const file = new File([content], name, { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+const exName = (id) => EXERCISES[id]?.name || id;
+function prText(pr) {
+  if (pr.type === 'load') return `${exName(pr.id)}: carga máxima ${loadText(pr.load)}`;
+  if (pr.type === 'reps') return `${exName(pr.id)}: ${pr.reps} reps en una serie con ${loadText(pr.load)}`;
+  return `${exName(pr.id)}: ${pr.total} reps totales con ${loadText(pr.load)}`;
+}
+function fatigueHTML() {
+  const reasons = fatigueSignals(db, today());
+  if (!reasons.length) return '';
+  const items = reasons.map((r) => (typeof r === 'string' ? r : `Repeticiones en baja 3 sesiones seguidas con la misma carga: ${r.dropped.map(exName).join(', ')}.`));
+  return `<div class="note warn small"><b>Señales de fatiga</b><ul class="plain">${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+    El plan permite reducir temporalmente las series: considerá hacer las próximas sesiones reducidas (−1 serie) y priorizar el sueño.</div>`;
+}
+function backupReminderHTML() {
+  if (db.sessions.length < 3) return '';
+  const last = db.settings.lastBackup;
+  const days = last ? daysBetween(last, today()) : null;
+  if (days !== null && days < 14) return '';
+  return `<div class="card"><div class="kicker">Copia de seguridad</div>
+    <p class="small">${days === null ? 'Todavía no exportaste ninguna copia.' : `Tu última copia es de hace ${plural(days, 'día', 'días')}.`} Tus datos sólo están en este teléfono.</p>
+    <button class="btn sm" data-action="export">⬇️ Exportar ahora</button></div>`;
+}
 
 function bar(label, value, min, max, unit) {
   const pct = Math.min(100, (value / max) * 100);
@@ -109,7 +155,9 @@ function viewHoy() {
       ${w >= 1 ? weekDotsHTML(w) : ''}
       ${missedNote(w)}
     </div>
+    ${fatigueHTML()}
     ${review}
+    ${backupReminderHTML()}
     <div class="card">
       <h2>Registro rápido</h2>
       <div class="grid2">
@@ -186,6 +234,7 @@ function viewEntreno() {
     <h1>Entreno</h1>
     <p class="subtitle">${planned ? `Hoy toca Rutina ${planned}` : `Hoy no hay sesión prevista · próxima: Rutina ${suggestion}`}</p>
     ${done ? `<div class="note ok">Ya registraste la Rutina ${done.routine} hoy.</div>` : ''}
+    ${fatigueHTML()}
     ${!planned ? '<div class="note info small">Plan: lunes, miércoles y sábado. No agregues un cuarto día hasta llevar varias semanas recuperándote bien.</div>' : ''}
     <div class="card">
       <h2>¿Cómo llegás hoy?</h2>
@@ -240,7 +289,7 @@ function viewSession() {
   const cards = dr.exercises.map((e, i) => {
     const ex = EXERCISES[e.id];
     const last = lastExerciseLog(db.sessions, e.id, dr.date, dr.editingId);
-    const adv = progressionAdvice(ex, last);
+    const adv = progressionAdvice(ex, last, ex.loaded ? loadsMap() : null);
     const complete = e.sets.every((s) => s.done);
     const lastTxt = last ? `Última (${shortDate(last.date)}): ${loadText(last.load)}${last.variant ? ` · ${esc(last.variant)}` : ''} · ${last.sets.map((s) => s.reps || '–').join(' / ')}` : 'Sin registros anteriores';
     return `<section class="card ex ${complete ? 'complete' : ''}" id="ex-${i}">
@@ -250,7 +299,8 @@ function viewSession() {
       <div class="note ${adv.level} small">${esc(adv.text)}</div>
       <div class="grid2">
         <label class="field"><span>${ex.loaded ? `Carga (kg, máx. ${MAX_LOAD_KG})` : 'Lastre (kg, opcional)'}</span>
-          <input inputmode="decimal" data-bind="load" data-i="${i}" value="${esc(e.load)}" placeholder="${ex.loaded ? 'kg' : '0'}"></label>
+          <input inputmode="decimal" data-bind="load" data-i="${i}" value="${esc(e.load)}" placeholder="${ex.loaded ? 'kg' : '0'}">
+          ${ex.loaded ? `<span class="small" id="plates-${i}">${esc(plateHint(e.load))}</span>` : ''}</label>
         <label class="field"><span>Variante</span>
           <input data-bind="variant" data-i="${i}" value="${esc(e.variant)}" placeholder="${ex.loaded ? 'p. ej. bajada 3 s' : 'p. ej. inclinadas'}"></label>
       </div>
@@ -307,6 +357,7 @@ function viewSessionDetail(id) {
         <td>${loadText(e.load)}</td><td class="num">${e.sets.map((x) => `${x.reps}${x.rir !== '' && x.rir !== undefined ? `<span class="muted small">@${x.rir}</span>` : ''}`).join(' · ') || '—'}</td></tr>`).join('')}
     </tbody></table>
     ${s.notes ? `<p class="small">📝 ${esc(s.notes)}</p>` : ''}</div>
+    ${(() => { const prs = detectPRs(db.sessions, s); return prs.length ? `<div class="card"><h2>🏆 Récords</h2><ul class="plain small">${prs.map((p) => `<li>${esc(prText(p))}</li>`).join('')}</ul></div>` : ''; })()}
     <div class="stack">
       <button class="btn block" data-action="edit-session" data-id="${s.id}">Editar</button>
       <button class="btn danger block" data-action="delete-session" data-id="${s.id}">Borrar sesión</button>
@@ -330,11 +381,18 @@ function progEjercicios() {
   const goal = `${ex.sets} × ${ex.repMax}${ex.perSide ? ' por pierna' : ''}`;
   const usesLoad = hist.some((h) => h.load > 0);
   const last = lastExerciseLog(db.sessions, id);
-  const adv = last ? progressionAdvice(ex, last) : null;
+  const adv = last ? progressionAdvice(ex, last, ex.loaded ? loadsMap() : null) : null;
+  const maxLoad = hist.length ? Math.max(...hist.map((h) => h.load)) : 0;
+  const bestSet = hist.length ? Math.max(...hist.filter((h) => h.load === maxLoad).flatMap((h) => h.reps)) : 0;
+  const bestTotal = hist.length ? Math.max(...hist.map((h) => h.total)) : 0;
   return `<div class="card">
       <select data-bind="progress-ex" aria-label="Ejercicio">${opts}</select>
       <p class="small muted" style="margin-top:8px">Objetivo antes de aumentar dificultad: <b>${goal}</b>${ex.loaded ? ' con técnica estable' : ' limpias'}.</p>
       ${adv ? `<div class="note ${adv.level} small">${esc(adv.text)}</div>` : ''}
+      ${hist.length ? `<div class="grid3" style="margin-top:8px">
+        <div><div class="kicker">Sesiones</div><div class="big">${hist.length}</div></div>
+        <div><div class="kicker">Mejor serie</div><div class="big">${bestSet}</div><span class="small muted">${loadText(maxLoad)}</span></div>
+        <div><div class="kicker">Más reps</div><div class="big">${bestTotal}</div><span class="small muted">totales</span></div></div>` : ''}
     </div>
     ${usesLoad ? `<div class="card"><h2>Carga (kg)</h2>${lineChart(hist.map((h) => ({ label: shortDate(h.date), y: h.load })), { unit: 'kg', decimals: 1 })}</div>` : ''}
     <div class="card"><h2>Repeticiones totales</h2>${lineChart(hist.map((h) => ({ label: shortDate(h.date), y: h.total })), { unit: 'reps' })}</div>
@@ -467,10 +525,10 @@ function viewSemana() {
   const checks = rec.checks || {};
   const auto = {
     sessions: `${st.sessionsDone}/3 sesiones`,
-    logged: `${st.sessionsDone} sesiones registradas`,
+    logged: plural(st.sessionsDone, 'sesión registrada', 'sesiones registradas'),
     protein: `${st.proteinDays}/${st.foodDays} días registrados ≥ ${db.settings.proteinMin} g`,
     kcal: st.avgKcal !== null ? `media ${fmt(st.avgKcal, 0)} kcal` : 'sin datos',
-    weighed: `${st.weighIns} pesajes`,
+    weighed: plural(st.weighIns, 'pesaje', 'pesajes'),
     sleep: st.avgSleep !== null ? `media ${fmt(st.avgSleep)} h` : 'sin datos',
   };
   const field = (k, label, ph) => `<label class="field" style="margin-top:8px"><span>${label}</span><textarea data-bind="weekly" data-k="${k}" data-w="${w}" placeholder="${ph}">${esc(rec[k] || '')}</textarea></label>`;
@@ -482,8 +540,8 @@ function viewSemana() {
       <button class="btn sm" data-action="week-nav" data-d="1" ${w >= cw ? 'disabled' : ''}>›</button></div>
     ${isReviewWeek(w) ? '<div class="note warn small"><b>Semana de revisión (cada 4):</b> registrá tests de flexiones y dominadas, medidas y compará cargas.</div>' : ''}
     <div class="card"><div class="grid2">
-      <div><div class="kicker">Peso promedio</div><div class="big">${fmt(st.avgWeight, 2)}</div><span class="small muted">kg · ${st.weighIns} pesajes</span></div>
-      <div><div class="kicker">Sueño promedio</div><div class="big">${fmt(st.avgSleep)}</div><span class="small muted">h · ${st.sleepDays} noches</span></div>
+      <div><div class="kicker">Peso promedio</div><div class="big">${fmt(st.avgWeight, 2)}</div><span class="small muted">kg · ${plural(st.weighIns, 'pesaje', 'pesajes')}</span></div>
+      <div><div class="kicker">Sueño promedio</div><div class="big">${fmt(st.avgSleep)}</div><span class="small muted">h · ${plural(st.sleepDays, 'noche', 'noches')}</span></div>
       <div><div class="kicker">Proteína media</div><div class="big">${fmt(st.avgProtein, 0)}</div><span class="small muted">g/día</span></div>
       <div><div class="kicker">Calorías medias</div><div class="big">${fmt(st.avgKcal, 0)}</div><span class="small muted">kcal/día</span></div>
     </div></div>
@@ -497,7 +555,19 @@ function viewSemana() {
       ${field('wins', 'Logros de la semana', 'p. ej. 3×12 de flexiones')}
       ${field('nextGoal', 'Objetivo de la próxima semana', 'p. ej. sumar 1 rep en dominadas')}
       <button class="btn primary block" style="margin-top:12px" data-action="weekly-copy" data-w="${w}">Copiar resumen (formato del plan)</button>
-    </div>`;
+    </div>
+    ${readinessHTML()}`;
+}
+
+function readinessHTML() {
+  const r = fourthDayReadiness(db, today());
+  const rows = r.checks.map((c) => `<tr><td>Semana ${c.week}</td><td class="num">${c.sessions ? '✓' : '✗'}</td><td class="num">${c.energy ? '✓' : '✗'}</td><td class="num">${c.sleep ? '✓' : '✗'}</td></tr>`).join('');
+  return `<div class="card"><h2>¿Listo para un cuarto día?</h2>
+    <p class="small muted">Criterio: 4 semanas seguidas con 3/3 sesiones, energía media ≥ 3,5, sueño medio ≥ 7 h y sin señales de fatiga.</p>
+    ${r.ready ? '<div class="note ok small"><b>Cumplís los criterios.</b> Podrías sumar un cuarto día; definí antes qué rutina agregar para no recargar los mismos músculos en días seguidos.</div>'
+      : `<div class="note info small">Todavía no: ${plural(r.okWeeks, 'semana cumple', 'semanas cumplen')} de las últimas 4${r.fatigue ? ' y hay señales de fatiga' : ''}. Seguí con 3 días.</div>`}
+    ${rows ? `<table class="t"><thead><tr><th></th><th class="num">3/3</th><th class="num">Energía</th><th class="num">Sueño</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
+  </div>`;
 }
 
 function weeklySummaryText(w) {
@@ -569,15 +639,34 @@ function viewAjustes() {
     <div class="card"><h2>Objetivos</h2>
       <div class="grid2">${num('weightRef', 'Peso de referencia (kg)')}${num('kcal', 'Calorías/día')}${num('proteinMin', 'Proteína mín. (g)')}${num('proteinMax', 'Proteína máx. (g)')}${num('fatMin', 'Grasa mín. (g)')}${num('fatMax', 'Grasa máx. (g)')}${num('waterGoal', 'Vasos de agua')}</div>
       <p class="small muted">Ajustá las calorías de a 100–150 kcal según la tendencia del peso.</p></div>
+    <div class="card"><h2>Discos disponibles</h2>
+      <label class="field"><span>Cantidad × peso (kg), separados por espacios</span>
+        <input data-bind="setting-plates" value="${esc(s.plates)}" placeholder="p. ej. 2x5 4x2,5"></label>
+      <p class="small" id="plates-summary">${esc(platesSummary())}</p>
+      <p class="small muted">Con esto la app sugiere la siguiente carga exacta y cómo armar la barra (en pares, uno por lado).</p></div>
+    <div class="card"><h2>Recordatorios</h2>
+      <p class="small muted">Descargá un calendario con las 36 sesiones (rutina A/B de cada día, alarma 06:20), el aviso de las 21:00 para dormir y la revisión semanal del domingo. Abrilo en el móvil para añadirlo a tu calendario.</p>
+      <button class="btn block" data-action="calendar">📅 Añadir al calendario (.ics)</button></div>
     <div class="card"><h2>Copia de seguridad</h2>
       <p class="small muted">Los datos se guardan sólo en este teléfono. Exportá una copia de vez en cuando.</p>
       <div class="stack">
-        <button class="btn block" data-action="export">⬇️ Exportar datos (JSON)</button>
+        <button class="btn block" data-action="export">⬇️ Exportar copia completa (JSON)</button>
+        <p class="small muted">${s.lastBackup ? `Última copia: ${longDate(s.lastBackup)}` : 'Todavía no exportaste ninguna copia.'}</p>
+        <button class="btn block" data-action="csv-sessions">📊 Entrenamientos (CSV)</button>
+        <button class="btn block" data-action="csv-daily">📊 Peso, sueño y comida (CSV)</button>
         <label class="btn block" for="import-file">⬆️ Importar copia</label>
         <input type="file" id="import-file" accept="application/json,.json" hidden data-bind="import">
         <button class="btn danger block" data-action="reset">Borrar todos los datos</button>
       </div></div>
-    <p class="center small muted">${db.sessions.length} sesiones · ${db.weights.length} pesajes · v1.0</p>`;
+    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.1</p>`;
+}
+
+function platesSummary() {
+  const plates = parsePlates(db.settings.plates);
+  if (!plates.length) return 'Sin configurar.';
+  const total = plates.reduce((a, b) => a + b, 0);
+  const loads = [...achievableLoads(plates).keys()].filter((x) => x > 0);
+  return `Total ${fmt(total, total % 1 ? 1 : 0)} kg${total > MAX_LOAD_KG ? ` (el plan indica ${MAX_LOAD_KG} kg)` : ''} · cargas posibles: ${loads.map((x) => fmt(x, x % 1 ? 1 : 0)).join(', ') || '—'} kg`;
 }
 
 // ---------- Router ----------
@@ -740,7 +829,8 @@ const actions = {
     db.sessions = db.sessions.filter((s) => s.id !== session.id).concat(session);
     db.draft = null;
     commit(); timerStop(); syncWakeLock();
-    toast('Sesión guardada 💪');
+    const prs = detectPRs(db.sessions, session);
+    toast(prs.length ? `Sesión guardada · 🏆 ${plural(prs.length, 'récord', 'récords')}` : 'Sesión guardada 💪');
     location.hash = `#/sesion/${session.id}`;
   },
   discard() {
@@ -835,14 +925,21 @@ const actions = {
     const json = JSON.stringify({ ...db, exportedAt: new Date().toISOString() }, null, 2);
     const name = `hipertrofia-backup-${today()}.json`;
     const file = new File([json], name, { type: 'application/json' });
+    const done = () => { db.settings.lastBackup = today(); commit(); render({ keepScroll: true }); toast('Copia exportada ✓'); };
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: 'Copia de seguridad' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+      try { await navigator.share({ files: [file], title: 'Copia de seguridad' }); return done(); } catch (e) { if (e.name === 'AbortError') return; }
     }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(file);
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadFile(name, json, 'application/json');
+    done();
+  },
+  'csv-sessions'() {
+    const names = Object.fromEntries(Object.entries(EXERCISES).map(([k, v]) => [k, v.name]));
+    downloadFile(`entrenamientos-${today()}.csv`, sessionsCSV(db.sessions, names), 'text/csv');
+  },
+  'csv-daily'() { downloadFile(`diario-${today()}.csv`, dailyCSV(db), 'text/csv'); },
+  calendar() {
+    downloadFile('hipertrofia-calendario.ics', calendarICS(db.settings.startDate), 'text/calendar');
+    toast('Abrí el archivo para añadirlo al calendario');
   },
   reset() {
     if (!confirm('¿Borrar TODOS los datos? Exportá una copia antes si la necesitás.')) return;
@@ -865,7 +962,12 @@ function onInput(ev) {
   if (!b) return;
   const dr = db.draft;
   switch (b) {
-    case 'load': dr.exercises[el.dataset.i].load = el.value; break;
+    case 'load': {
+      dr.exercises[el.dataset.i].load = el.value;
+      const hint = document.getElementById(`plates-${el.dataset.i}`);
+      if (hint) hint.textContent = plateHint(el.value);
+      break;
+    }
     case 'variant': dr.exercises[el.dataset.i].variant = el.value; break;
     case 'reps': dr.exercises[el.dataset.i].sets[el.dataset.j].reps = el.value.replace(/[^\d]/g, ''); break;
     case 'rir': dr.exercises[el.dataset.i].sets[el.dataset.j].rir = el.value; break;
@@ -882,6 +984,12 @@ function onInput(ev) {
     case 'setting': {
       const n = parseNum(el.value);
       if (n !== null && n > 0) db.settings[el.dataset.k] = n;
+      break;
+    }
+    case 'setting-plates': {
+      db.settings.plates = el.value;
+      const sum = document.getElementById('plates-summary');
+      if (sum) sum.textContent = platesSummary();
       break;
     }
     case 'setting-date': if (el.value) { db.settings.startDate = el.value; ui.week = null; } if (ev.type === 'change') { commit(); render({ keepScroll: true }); return; } break;

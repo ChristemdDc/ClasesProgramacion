@@ -99,14 +99,30 @@ tests/logic.test.mjs       ← tests de la lógica (node --test)
 }
 ```
 
-## 5. Hoja de ruta (posibles mejoras)
+## 5. Mejoras v1.1 (implementadas)
 
-1. Notificaciones de recordatorio (requiere servidor push o app nativa).
-2. Sincronización entre dispositivos (p. ej. con un backend o Google Drive).
-3. Fase 2 del plan: cuarto día de entrenamiento cuando la recuperación lo permita.
-4. Exportar historial a CSV/hoja de cálculo.
+| Mejora | Qué hace |
+| --- | --- |
+| Inventario de discos | En Ajustes se indican los discos (p. ej. `2x5 4x2,5`). La sugerencia de progresión dice la **siguiente carga exacta** y cada ejercicio con barra muestra cómo armarla ("Por lado: 5 + 2,5 kg") o avisa si esa carga no se puede armar en pares. |
+| Récords personales | Al guardar una sesión detecta récords (carga máxima, más reps en una serie o más reps totales con la misma carga) y los muestra en el detalle y en Progreso. |
+| Señales de fatiga | Energía ≤2 en las dos últimas sesiones, repeticiones en baja 3 sesiones seguidas con la misma carga o sueño medio <6,5 h → sugiere sesiones reducidas, como indica el plan. |
+| ¿Listo para un 4º día? | En la revisión semanal: 4 semanas seguidas con 3/3 sesiones, energía ≥3,5, sueño ≥7 h y sin fatiga. |
+| Recordatorios por calendario | Archivo `.ics` con las 36 sesiones (rutina A/B de cada día, alarma 06:20), aviso diario de 21:00 para dormir y revisión semanal del domingo. Funciona con las alarmas del calendario del móvil, sin servidor. |
+| Exportar a CSV | Entrenamientos (una fila por serie) y diario (peso, sueño, comida, agua), con `;` y coma decimal para Excel/Sheets en español. |
+| Aviso de copia de seguridad | Si hay sesiones y no se exportó una copia en 14 días, lo recuerda en Hoy. |
+| Detalles | Plurales correctos, etiquetas de gráficos sin recortes, aviso arriba de la pantalla para no tapar el temporizador. |
 
-## 6. Cómo publicarla e instalarla
+## 6. Mejoras analizadas y no aplicadas
+
+1. **Notificaciones push:** requieren un servidor que las envíe y en iPhone sólo funcionan con la app
+   instalada. El calendario `.ics` cubre los recordatorios con alarmas nativas y sin servidor.
+2. **Sincronización entre dispositivos:** implica cuentas y guardar datos personales fuera del
+   teléfono. Por ahora, la copia JSON permite pasar los datos a otro móvil (exportar → importar).
+   Si hiciera falta, la opción más simple sería guardar la copia en Google Drive.
+3. **Rutina del 4º día:** el plan no la define. La app indica cuándo estás listo, pero qué ejercicios
+   agregar (y qué día, para no entrenar los mismos músculos en días seguidos) es una decisión del plan.
+
+## 7. Cómo publicarla e instalarla
 
 1. En GitHub: *Settings → Pages → Build and deployment → Deploy from a branch*, elegir la rama y
    la carpeta **`/docs`**.

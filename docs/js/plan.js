@@ -270,4 +270,6 @@ export const DEFAULT_SETTINGS = {
   fatMin: 65,
   fatMax: 80,
   waterGoal: 8,
+  plates: '',        // inventario de discos, p. ej. "2x5 4x2,5"
+  lastBackup: null,  // fecha ISO de la última exportación
 };

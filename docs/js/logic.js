@@ -92,7 +92,7 @@ export function lastExerciseLog(sessions, exerciseId, beforeDate = '9999-99-99',
  * Sugerencia de progresión doble a partir del último registro.
  * Devuelve { level: 'start'|'up'|'add'|'hold', text }.
  */
-export function progressionAdvice(ex, last) {
+export function progressionAdvice(ex, last, loads = null) {
   if (!last) {
     const start = ex.loaded ? ' Elegí una carga que deje 2–3 repeticiones en reserva.' : '';
     return { level: 'start', text: `Primera vez: empezá en la parte baja del rango (${ex.repMin}).${start}` };
@@ -104,6 +104,13 @@ export function progressionAdvice(ex, last) {
   const load = Number(last.load) || 0;
 
   if (allTop) {
+    if (ex.loaded && loads && loads.size > 1) {
+      const next = nextLoad(load, loads);
+      if (next !== null) {
+        return { level: 'up', nextLoad: next, text: `Máximo en todas las series: subí a ${fmt(next, next % 1 ? 1 : 0)} kg y volvé a la parte baja del rango (${ex.repMin}).` };
+      }
+      return { level: 'up', text: `Ya usás la carga máxima de tus discos: progresá con ${ex.harder}.` };
+    }
     if (ex.loaded && load < MAX_LOAD_KG) {
       return { level: 'up', text: `Máximo en todas las series: subí ligeramente la carga (siguiente disco, máx. ${MAX_LOAD_KG} kg) y volvé a la parte baja del rango.` };
     }
@@ -210,4 +217,166 @@ export function parseNum(v) {
   if (v === null || v === undefined) return null;
   const n = parseFloat(String(v).replace(',', '.'));
   return Number.isNaN(n) ? null : n;
+}
+
+export function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
+
+// ---------- Discos ----------
+/** "2x5 4x2,5" o "5 5 2,5 2,5" → [5, 5, 2.5, 2.5, 2.5, 2.5] */
+export function parsePlates(str) {
+  const out = [];
+  for (const tok of String(str || '').split(/[\s+;/]+/).filter(Boolean)) {
+    const m = tok.match(/^(\d+)\s*[x×*]\s*(\d+(?:[.,]\d+)?)$/i);
+    if (m) {
+      const w = parseNum(m[2]);
+      for (let i = 0; i < Number(m[1]); i++) if (w > 0) out.push(w);
+    } else {
+      const w = parseNum(tok);
+      if (w > 0) out.push(w);
+    }
+  }
+  return out.sort((a, b) => b - a);
+}
+
+/** Cargas totales posibles con discos colocados en pares (simétricos). Map total → discos por lado. */
+export function achievableLoads(plates) {
+  const pairs = {};
+  const counts = {};
+  for (const p of plates) counts[p] = (counts[p] || 0) + 1;
+  for (const [w, c] of Object.entries(counts)) if (c >= 2) pairs[w] = Math.floor(c / 2);
+  let combos = [[]];
+  for (const [w, p] of Object.entries(pairs)) {
+    const next = [];
+    for (const side of combos) for (let k = 0; k <= p; k++) next.push([...side, ...Array(k).fill(Number(w))]);
+    combos = next;
+  }
+  const map = new Map();
+  for (const side of combos) {
+    const total = Math.round(side.reduce((a, b) => a + b, 0) * 2 * 100) / 100;
+    const sorted = side.sort((a, b) => b - a);
+    // Preferir la combinación con menos discos
+    if (!map.has(total) || map.get(total).length > sorted.length) map.set(total, sorted);
+  }
+  return new Map([...map.entries()].sort((a, b) => a[0] - b[0]));
+}
+export function nextLoad(current, loads) {
+  for (const total of loads.keys()) if (total > current + 1e-9) return total;
+  return null;
+}
+
+// ---------- Récords ----------
+function sortSessions(sessions) {
+  return [...sessions].sort((a, b) => (a.date === b.date ? (a.createdAt || 0) - (b.createdAt || 0) : a.date < b.date ? -1 : 1));
+}
+/** Récords que consiguió `session` frente a todas las sesiones anteriores. */
+export function detectPRs(sessions, session) {
+  const ordered = sortSessions(sessions.filter((s) => s.id !== session.id));
+  const prior = ordered.filter((s) => s.date < session.date || (s.date === session.date && (s.createdAt || 0) < (session.createdAt || 0)));
+  const prs = [];
+  for (const ex of session.exercises) {
+    const sets = ex.sets.filter((s) => s.reps > 0);
+    if (!sets.length) continue;
+    const before = prior.map((s) => s.exercises.find((e) => e.id === ex.id)).filter((e) => e && e.sets.some((s) => s.reps > 0));
+    if (!before.length) continue;
+    const load = Number(ex.load) || 0;
+    const maxLoad = Math.max(...before.map((e) => Number(e.load) || 0));
+    const bestSet = Math.max(...sets.map((s) => s.reps));
+    if (load > maxLoad) { prs.push({ id: ex.id, type: 'load', load }); continue; }
+    const sameLoad = before.filter((e) => (Number(e.load) || 0) === load);
+    if (!sameLoad.length) continue;
+    const prevBest = Math.max(...sameLoad.flatMap((e) => e.sets.map((s) => s.reps)));
+    const prevTotal = Math.max(...sameLoad.map((e) => totalReps(e)));
+    if (bestSet > prevBest) prs.push({ id: ex.id, type: 'reps', load, reps: bestSet });
+    else if (totalReps(ex) > prevTotal) prs.push({ id: ex.id, type: 'total', load, total: totalReps(ex) });
+  }
+  return prs;
+}
+
+// ---------- Fatiga ----------
+/** Señales de fatiga acumulada según los últimos registros. */
+export function fatigueSignals(db, today = todayISO()) {
+  const reasons = [];
+  const recent = sortSessions(db.sessions).slice(-2);
+  if (recent.length === 2 && recent.every((s) => s.energy && s.energy <= 2)) {
+    reasons.push('Energía baja (≤2) en las dos últimas sesiones.');
+  }
+  const dropped = [];
+  const ids = new Set(db.sessions.flatMap((s) => s.exercises.map((e) => e.id)));
+  for (const id of ids) {
+    const h = exerciseHistory(db.sessions, id).slice(-3);
+    if (h.length === 3 && h.every((x) => x.load === h[0].load) && h[1].total < h[0].total && h[2].total < h[1].total) dropped.push(id);
+  }
+  if (dropped.length) reasons.push({ dropped });
+  const sleeps = Array.from({ length: 7 }, (_, i) => db.sleep[addDays(today, -i)]).filter((v) => typeof v === 'number');
+  const s = avg(sleeps);
+  if (sleeps.length >= 3 && s < 6.5) reasons.push(`Sueño medio de ${fmt(s)} h en los últimos 7 días.`);
+  return reasons;
+}
+
+// ---------- ¿Listo para un 4º día? ----------
+/** Criterio: 4 semanas completas seguidas con 3/3 sesiones, energía media ≥3,5, sueño medio ≥7 h y sin señales de fatiga. */
+export function fourthDayReadiness(db, today = todayISO()) {
+  const cw = weekNumber(db.settings.startDate, today);
+  const weeks = [];
+  for (let w = cw - 1; w >= Math.max(1, cw - 4); w--) weeks.push(w);
+  const checks = weeks.map((w) => {
+    const st = weekStats(db, w);
+    const energy = avg(st.sessions.map((s) => s.energy).filter(Boolean));
+    return { week: w, sessions: st.sessionsDone >= 3, energy: energy === null || energy >= 3.5, sleep: st.avgSleep !== null && st.avgSleep >= 7 };
+  });
+  const okWeeks = checks.filter((c) => c.sessions && c.energy && c.sleep).length;
+  const fatigue = fatigueSignals(db, today).length > 0;
+  return { ready: weeks.length === 4 && okWeeks === 4 && !fatigue, okWeeks, fatigue, checks };
+}
+
+// ---------- Exportaciones ----------
+function csv(rows) {
+  const cell = (v) => {
+    const s = v === null || v === undefined ? '' : typeof v === 'number' ? String(v).replace('.', ',') : String(v);
+    return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
+}
+export function sessionsCSV(sessions, names) {
+  const rows = [['fecha', 'semana', 'rutina', 'reducida', 'ejercicio', 'carga_kg', 'variante', 'serie', 'reps', 'rir', 'energia', 'notas']];
+  for (const s of sortSessions(sessions)) {
+    for (const e of s.exercises) {
+      e.sets.forEach((st, i) => rows.push([s.date, s.week, s.routine, s.reduced ? 'sí' : 'no', names[e.id] || e.id, Number(e.load) || 0, e.variant || '', i + 1, st.reps, st.rir ?? '', s.energy ?? '', e.notes || '']));
+    }
+  }
+  return csv(rows);
+}
+export function dailyCSV(db) {
+  const dates = new Set([...db.weights.map((w) => w.date), ...Object.keys(db.sleep), ...Object.keys(db.nutrition), ...Object.keys(db.water)]);
+  const rows = [['fecha', 'peso_kg', 'sueno_h', 'kcal', 'proteina_g', 'grasa_g', 'agua_vasos', 'entreno']];
+  for (const d of [...dates].sort()) {
+    const t = dayTotals(db.nutrition[d]);
+    const has = (db.nutrition[d] || []).length;
+    const sess = db.sessions.find((s) => s.date === d);
+    rows.push([d, db.weights.find((w) => w.date === d)?.kg ?? '', db.sleep[d] ?? '', has ? Math.round(t.kcal) : '', has ? Math.round(t.protein) : '', has ? Math.round(t.fat) : '', db.water[d] ?? '', sess ? sess.routine : db.rests[d] || '']);
+  }
+  return csv(rows);
+}
+
+/** Calendario .ics con las 36 sesiones, recordatorio de sueño y revisión semanal. Horas locales "flotantes". */
+export function calendarICS(startDate, { weeks = 12, trainTime = '0620', sleepTime = '2100', reviewTime = '1900', now = new Date() } = {}) {
+  const mon = mondayOf(startDate);
+  const end = addDays(mon, weeks * 7);
+  const d8 = (s) => s.replace(/-/g, '');
+  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const ev = [];
+  const alarm = (min, text) => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${text}`, `TRIGGER:-PT${min}M`, 'END:VALARM'];
+  for (let w = 1; w <= weeks; w++) {
+    for (const di of TRAINING_DAYS) {
+      const date = addDays(mon, (w - 1) * 7 + di);
+      const r = scheduledRoutine(startDate, date);
+      ev.push('BEGIN:VEVENT', `UID:hip-${d8(date)}@hipertrofia`, `DTSTAMP:${stamp}`, `DTSTART:${d8(date)}T${trainTime}00`,
+        'DURATION:PT55M', `SUMMARY:🏋️ Rutina ${r} · semana ${w}`, 'DESCRIPTION:Calentamiento + rutina. Registrala en la app.', ...alarm(0, `Rutina ${r}`), 'END:VEVENT');
+    }
+  }
+  ev.push('BEGIN:VEVENT', 'UID:hip-sueno@hipertrofia', `DTSTAMP:${stamp}`, `DTSTART:${d8(mon)}T${sleepTime}00`, 'DURATION:PT30M',
+    `RRULE:FREQ=DAILY;UNTIL=${d8(end)}T000000`, 'SUMMARY:🌙 Empezar a bajar el ritmo', 'DESCRIPTION:Acostarse 21:30–22:00 para dormir 7–9 h.', ...alarm(0, 'Bajar el ritmo'), 'END:VEVENT');
+  ev.push('BEGIN:VEVENT', 'UID:hip-revision@hipertrofia', `DTSTAMP:${stamp}`, `DTSTART:${d8(addDays(mon, 6))}T${reviewTime}00`, 'DURATION:PT15M',
+    `RRULE:FREQ=WEEKLY;UNTIL=${d8(end)}T000000`, 'SUMMARY:📋 Revisión semanal', 'DESCRIPTION:Completar la revisión semanal en la app.', ...alarm(0, 'Revisión semanal'), 'END:VEVENT');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hipertrofia en casa//ES', 'CALSCALE:GREGORIAN', ...ev, 'END:VCALENDAR'].join('\r\n') + '\r\n';
 }

@@ -21,7 +21,8 @@ export function lineChart(points, { unit = '', decimals = 0, height = 150 } = {}
   const dots = points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.y)}" r="3.2" class="c-dot"><title>${p.label}: ${f(p.y)} ${unit}</title></circle>`).join('');
 
   const labelIdx = points.length <= 4 ? points.map((_, i) => i) : [0, Math.floor((points.length - 1) / 2), points.length - 1];
-  const labels = labelIdx.map((i) => `<text x="${x(i)}" y="${H - 6}" class="c-tick" text-anchor="middle">${points[i].label}</text>`).join('');
+  const anchor = (i) => (points.length === 1 ? 'middle' : i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle');
+  const labels = labelIdx.map((i) => `<text x="${x(i) + (anchor(i) === 'start' ? -4 : anchor(i) === 'end' ? 4 : 0)}" y="${H - 6}" class="c-tick" text-anchor="${anchor(i)}">${points[i].label}</text>`).join('');
 
   const last = points[points.length - 1];
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico, último valor ${f(last.y)} ${unit}">
