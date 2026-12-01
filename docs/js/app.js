@@ -166,12 +166,30 @@ function heroHTML(d, plan) {
 }
 
 const DAY_SHORT = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-function shiftOfferHTML(d) {
+/** Propuesta para entrenar hoy en un día de descanso, lista para mostrar. */
+function todayShift(d = today()) {
   const p = shiftProposal(db, d);
-  if (!p || db.rests[d]) return '';
+  if (!p) return null;
   const pattern = p.week % 2 === 1 ? ['A', 'B', 'A'] : ['B', 'A', 'B'];
-  const plan = p.days.map((di, i) => `${DAY_SHORT[di]} ${pattern[i]}`).join(' · ');
-  const todayR = pattern[p.days.indexOf(dayIndex(d))];
+  return {
+    ...p,
+    routine: pattern[p.days.indexOf(dayIndex(d))],
+    plan: p.days.map((di, i) => `${DAY_SHORT[di]} ${pattern[i]}`).join(' · '),
+  };
+}
+function applyShift() {
+  const sh = todayShift();
+  if (!sh) return false;
+  db.schedule[sh.week] = sh.days;
+  delete db.rests[today()];
+  setScheduleOverrides(db.schedule);
+  return true;
+}
+
+function shiftOfferHTML(d) {
+  const sh = todayShift(d);
+  if (!sh) return '';
+  const p = sh, plan = sh.plan, todayR = sh.routine;
   return `<div class="hero-offer">
     <p><b>¿Con ganas de entrenar hoy?</b> Tu semana quedaría así: ${plan}${p.days.length < 3 ? ' (una sesión menos esta semana)' : ''}. Siempre con un día de descanso entre sesiones.</p>
     <button class="btn hero-btn" data-action="shift-week">💪 Entrenar hoy · Rutina ${todayR}</button>
@@ -299,7 +317,9 @@ function viewEntreno() {
   const d = today();
   const planned = scheduledRoutine(db.settings.startDate, d);
   const done = db.sessions.find((s) => s.date === d);
-  const suggestion = planned || nextRoutine();
+  const shift = !planned && !db.sessions.some((s) => s.date === d) ? todayShift(d) : null;
+  const suggestion = planned || shift?.routine || nextRoutine();
+  const sh = shift ? ' data-shift="1"' : '';
   const other = suggestion === 'A' ? 'B' : 'A';
   const rec = ui.recovery;
 
@@ -307,12 +327,12 @@ function viewEntreno() {
   if (rec === 'mal') {
     action = `<div class="note warn small">Con poco descanso conviene reducir una serie por ejercicio o cambiar la sesión por descanso o caminata suave.</div>
       <div class="stack">
-        <button class="btn primary block lg" data-action="start" data-r="${suggestion}" data-reduced="1">${ICON.play} Rutina ${suggestion} reducida</button>
+        <button class="btn primary block lg" data-action="start" data-r="${suggestion}" data-reduced="1"${sh}>${ICON.play} Rutina ${suggestion} reducida</button>
         <button class="btn block" data-action="rest-instead">Mejor descanso o caminata</button>
       </div>`;
   } else if (rec) {
-    action = `<button class="btn primary block lg" data-action="start" data-r="${suggestion}">${ICON.play} Empezar Rutina ${suggestion}</button>
-      <button class="btn ghost block" data-action="start" data-r="${other}">Hacer Rutina ${other} en su lugar</button>`;
+    action = `<button class="btn primary block lg" data-action="start" data-r="${suggestion}"${sh}>${ICON.play} Empezar Rutina ${suggestion}</button>
+      <button class="btn ghost block" data-action="start" data-r="${other}"${sh}>Hacer Rutina ${other} en su lugar</button>`;
   }
 
   const recent = [...db.sessions].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 15);
@@ -321,10 +341,11 @@ function viewEntreno() {
       <ol>${ROUTINES[r].map((id) => { const e = EXERCISES[id]; return `<li><span>${e.name}</span><small>${e.sets}×${repText(e).replace(' por pierna', '/p')}</small></li>`; }).join('')}</ol>
     </div>`;
   return `
-    <header class="page-head"><div><p class="eyebrow">${planned ? 'Hoy toca' : 'Próxima sesión'}</p><h1>Rutina ${suggestion}</h1></div></header>
+    <header class="page-head"><div><p class="eyebrow">${planned ? 'Hoy toca' : shift ? 'Podés entrenar hoy' : 'Próxima sesión'}</p><h1>Rutina ${suggestion}</h1></div></header>
     ${done ? `<div class="note ok small">Ya registraste la Rutina ${done.routine} hoy. ¡Buen trabajo!</div>` : ''}
     ${fatigueHTML()}
-    ${!planned && !done ? '<div class="note info small">Hoy no hay sesión prevista (lunes, miércoles y sábado). No sumes un cuarto día hasta llevar varias semanas recuperándote bien.</div>' : ''}
+    ${shift ? `<div class="note ok small"><b>Hoy es día de descanso, pero ayer no entrenaste:</b> podés entrenar. Al empezar, tu semana queda ${shift.plan}${shift.days.length < 3 ? ' (una sesión menos)' : ''}, con un día de descanso entre sesiones.</div>`
+      : !planned && !done ? '<div class="note info small">Hoy toca descansar. No entrenes dos días seguidos ni sumes un cuarto día hasta llevar varias semanas recuperándote bien.</div>' : ''}
     <section class="card">
       <h2>¿Cómo llegás hoy?</h2>
       <div class="choices">
@@ -845,6 +866,7 @@ function viewAjustes() {
     <div class="card"><h2>App</h2>
       <div class="stack">
         ${installPrompt ? '<button class="btn primary block" data-action="install">📲 Instalar en el móvil</button>' : ''}
+        <button class="btn block" data-action="update-app">🔄 Buscar actualización</button>
         <button class="btn block" data-action="ob-restart">👋 Ver la bienvenida otra vez</button>
       </div></div>
     <div class="card"><h2>Copia de seguridad</h2>
@@ -858,7 +880,7 @@ function viewAjustes() {
         <input type="file" id="import-file" accept="application/json,.json" hidden data-bind="import">
         <button class="btn danger block" data-action="reset">Borrar todos los datos</button>
       </div></div>
-    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.4</p>`;
+    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.5</p>`;
 }
 
 function platesSummary() {
@@ -1046,6 +1068,15 @@ const actions = {
   'ob-start'(el) { db.settings.startDate = el.dataset.v; commit(); render({ keepScroll: true }); },
   'ob-done'() { db.settings.onboarded = true; ui.obStep = 0; commit(); requestPersistence(); location.hash = '#/hoy'; },
   'ob-restart'() { db.settings.onboarded = false; ui.obStep = 0; commit(); location.hash = '#/bienvenida'; },
+  async 'update-app'() {
+    toast('Buscando actualización…');
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      await reg?.update();
+      if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+    } catch { /* sin conexión */ }
+    location.reload();
+  },
   async install() {
     if (!installPrompt) return;
     installPrompt.prompt();
@@ -1054,10 +1085,7 @@ const actions = {
     render({ keepScroll: true });
   },
   'shift-week'() {
-    const p = shiftProposal(db, today());
-    if (!p) return;
-    db.schedule[p.week] = p.days;
-    setScheduleOverrides(db.schedule);
+    if (!applyShift()) return;
     ui.recovery = null;
     commit(); toast('Semana reorganizada ✓'); location.hash = '#/entreno';
   },
@@ -1095,6 +1123,7 @@ const actions = {
   },
   recovery(el) { ui.recovery = el.dataset.v; render({ keepScroll: true }); },
   start(el) {
+    if (el.dataset.shift) applyShift();
     db.draft = newDraft(el.dataset.r, el.dataset.reduced === '1');
     ui.openEx.clear();
     db.draft.recovery = ui.recovery;

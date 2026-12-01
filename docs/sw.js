@@ -1,5 +1,5 @@
 // Service worker: guarda la app en caché para usarla sin conexión.
-const CACHE = 'hipertrofia-v5';
+const CACHE = 'hipertrofia-v6';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css',
   'js/app.js', 'js/plan.js', 'js/logic.js', 'js/store.js', 'js/charts.js', 'js/illustrations.js',
@@ -21,7 +21,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    // 'no-cache': siempre pregunta al servidor si hay una versión nueva (usa caché sólo sin conexión)
+    fetch(e.request, { cache: 'no-cache' })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
