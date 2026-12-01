@@ -141,6 +141,8 @@ tests/logic.test.mjs       ← tests de la lógica (node --test)
 
 Principio: sentir más un músculo no demuestra que trabaje más; las sensaciones son un dato complementario.
 
+**v1.7:** las **dominadas escapulares (2 × 6–8, opcional)** forman parte de la Rutina A, antes de las dominadas pronas. Se pueden omitir en cada sesión; si se omiten no cuentan como pendientes ni se guardan.
+
 ## 8. Mejoras analizadas y no aplicadas
 
 1. **Notificaciones push:** requieren un servidor que las envíe y en iPhone sólo funcionan con la app

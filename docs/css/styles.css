@@ -706,3 +706,10 @@ td .down { color: var(--bad); font-weight: 700; }
 .tri3 button.on.s1 { background: var(--warn); border-color: var(--warn); color: #fff; }
 .tri3 button.on.s0 { background: var(--bad); border-color: var(--bad); color: #fff; }
 .small-rating button { min-height: 44px; font-size: 1rem; }
+
+/* v1.7 — ejercicios opcionales */
+.hero-pills span.opt { background: transparent; border: 1.5px dashed rgba(255, 255, 255, .55); }
+.routine-card li.opt span { color: var(--muted); }
+.routine-card li em { font-style: normal; font-size: .72rem; font-weight: 700; color: var(--muted); }
+.ex.skipped { opacity: .7; }
+.ex.skipped .ex-head { cursor: default; }

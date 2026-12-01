@@ -67,6 +67,13 @@ const FIGURES = {
     line([80, 78], [120, 40]) + path([[120, 40], [142, 74], [166, 108]]) +
     doubleArrow([46, 58], [46, 84]),
 
+  // Colgado con brazos estirados: sólo bajan los omóplatos (hombros lejos de las orejas).
+  dominadas_escapulares: () => `<line x1="45" y1="14" x2="155" y2="14" class="fig-bar"/>` +
+    path([[78, 14], [82, 34], [88, 50]]) + path([[122, 14], [118, 34], [112, 50]]) +
+    head([100, 38]) + line([100, 47], [100, 84]) + line([88, 50], [112, 50]) +
+    path([[100, 84], [94, 100], [96, 116]]) + path([[100, 84], [106, 100], [104, 116]]) +
+    arrow([66, 36], [66, 56]) + arrow([134, 36], [134, 56]) + label(10, 112, 'codos estirados'),
+
   // Colgado de la barra con agarre supino.
   dominadas_supinas: () => `<line x1="45" y1="14" x2="155" y2="14" class="fig-bar"/>` +
     path([[84, 14], [78, 40], [90, 52]]) + path([[116, 14], [122, 40], [110, 52]]) +

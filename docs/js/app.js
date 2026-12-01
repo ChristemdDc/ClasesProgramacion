@@ -123,7 +123,7 @@ function heroHTML(d, plan) {
   const doneToday = db.sessions.find((s) => s.date === d);
   if (db.draft) {
     const dr = db.draft;
-    const sets = dr.exercises.flatMap((e) => e.sets);
+    const sets = dr.exercises.filter((e) => !e.skipped).flatMap((e) => e.sets);
     const done = sets.filter((s) => s.done).length;
     return `<section class="hero">
       <span class="hero-kicker">Sesión en curso</span>
@@ -143,7 +143,7 @@ function heroHTML(d, plan) {
     return `<section class="hero">
       <span class="hero-kicker">Hoy toca</span>
       <h2 class="hero-title">Rutina ${plan}</h2>
-      <div class="hero-pills">${ROUTINES[plan].map((id) => `<span>${esc(EXERCISES[id].name.replace(/ con barra$/, ''))}</span>`).join('')}</div>
+      <div class="hero-pills">${ROUTINES[plan].map((id) => `<span class="${EXERCISES[id].optional ? 'opt' : ''}">${esc(EXERCISES[id].name.replace(/ con barra$/, ''))}${EXERCISES[id].optional ? ' (opcional)' : ''}</span>`).join('')}</div>
       <p class="hero-sub">${ICON.clock} 06:20 calentamiento · 06:30–07:15 · salida 09:00</p>
       <a class="btn hero-btn" href="#/entreno">${ICON.play} Empezar entrenamiento</a></section>`;
   }
@@ -340,7 +340,7 @@ function viewEntreno() {
   const recent = [...db.sessions].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 15);
   const routineCard = (r) => `<div class="routine-card ${r === suggestion ? 'on' : ''}">
       <div class="routine-letter">${r}</div>
-      <ol>${ROUTINES[r].map((id) => { const e = EXERCISES[id]; return `<li><span>${e.name}</span><small>${e.sets}×${repText(e).replace(' por pierna', '/p')}</small></li>`; }).join('')}</ol>
+      <ol>${ROUTINES[r].map((id) => { const e = EXERCISES[id]; return `<li class="${e.optional ? 'opt' : ''}"><span>${e.name}${e.optional ? ' <em>opcional</em>' : ''}</span><small>${e.sets}×${repText(e).replace(' por pierna', '/p')}</small></li>`; }).join('')}</ol>
     </div>`;
   return `
     <header class="page-head"><div><p class="eyebrow">${planned ? 'Hoy toca' : shift ? 'Podés entrenar hoy' : 'Próxima sesión'}</p><h1>Rutina ${suggestion}</h1></div></header>
@@ -391,7 +391,7 @@ function newDraft(routine, reduced, date = today()) {
       const planned = Math.max(1, ex.sets - (reduced ? 1 : 0));
       return {
         id, plannedSets: planned, load: last ? (last.load || '') : ex.startLoad || '', variant: last?.variant || '', notes: '',
-        feel: [], technique: '', painOn: false, pain: '', nextGoal: '',
+        feel: [], technique: '', painOn: false, pain: '', nextGoal: '', skipped: false,
         sets: Array.from({ length: planned }, () => ({ reps: '', rir: '', done: false })),
       };
     }),
@@ -401,10 +401,12 @@ function newDraft(routine, reduced, date = today()) {
 function viewSession() {
   const dr = db.draft;
   const warmDone = dr.warmup.filter(Boolean).length;
-  const allSets = dr.exercises.flatMap((e) => e.sets);
+  const active = dr.exercises.filter((e) => !e.skipped);
+  const allSets = active.flatMap((e) => e.sets);
   const setsDone = allSets.filter((s) => s.done).length;
-  const exDone = dr.exercises.filter((e) => e.sets.length && e.sets.every((s) => s.done)).length;
-  const current = dr.exercises.findIndex((e) => !e.sets.every((s) => s.done));
+  const exDone = active.filter((e) => e.sets.length && e.sets.every((s) => s.done)).length;
+  const exTotal = active.length;
+  const current = dr.exercises.findIndex((e) => !e.skipped && !e.sets.every((s) => s.done));
 
   const cards = dr.exercises.map((e, i) => {
     const ex = EXERCISES[e.id];
@@ -415,9 +417,14 @@ function viewSession() {
     const summary = `${Number(e.load) > 0 ? `${fmt(e.load, Number(e.load) % 1 ? 1 : 0)} kg · ` : ''}${e.sets.map((s) => s.reps || '–').join(' / ')}`;
     const head = `<button class="ex-head" data-action="ex-toggle" data-i="${i}" ${complete ? '' : 'tabindex="-1"'}>
         <span class="ex-num">${complete ? ICON.check : i + 1}</span>
-        <span class="grow"><span class="ex-name">${ex.name}</span>
+        <span class="grow"><span class="ex-name">${ex.name}${ex.optional ? ' <span class="pill sm">Opcional</span>' : ''}</span>
         <span class="ex-meta">${complete && !open ? summary : `${e.plannedSets} × ${repText(ex)} · descanso ${restText(ex.rest)}`}</span></span>
         ${complete ? `<span class="chev ${open ? 'up' : ''}"></span>` : ''}</button>`;
+    if (e.skipped) {
+      return `<section class="card ex skipped collapsed" id="ex-${i}"><div class="ex-head"><span class="ex-num">–</span>
+        <span class="grow"><span class="ex-name">${ex.name} <span class="pill sm">Opcional</span></span><span class="ex-meta">Omitido hoy</span></span>
+        <button class="btn sm ghost" data-action="ex-skip" data-i="${i}">Hacerlo</button></div></section>`;
+    }
     if (!open) return `<section class="card ex complete collapsed" id="ex-${i}">${head}</section>`;
 
     return `<section class="card ex ${complete ? 'complete' : ''} ${i === current ? 'current' : ''}" id="ex-${i}">
@@ -449,6 +456,7 @@ function viewSession() {
         </div>`).join('')}
       </div>
       <div class="ex-tools">
+        ${ex.optional && !e.sets.some((x) => x.done) ? `<button class="btn sm ghost" data-action="ex-skip" data-i="${i}">Omitir hoy</button>` : ''}
         <button class="btn sm ghost" data-action="set-add" data-i="${i}">+ Serie</button>
         ${e.sets.length > 1 ? `<button class="btn sm ghost" data-action="set-remove" data-i="${i}">− Serie</button>` : ''}
         <button class="btn sm ghost" data-action="timer-start" data-sec="${ex.rest[0]}">${ICON.clock} ${restText([ex.rest[0], ex.rest[0]])}</button>
@@ -464,7 +472,7 @@ function viewSession() {
     <div class="session-top">
       <div class="row between"><div><span class="eyebrow">${cap(longDate(dr.date))} · semana ${dr.week}${dr.editingId ? ' · editando' : ''}</span>
         <h1>Rutina ${dr.routine}${dr.reduced ? ' <span class="pill sm">reducida</span>' : ''}</h1></div>
-        <span class="session-count"><b>${exDone}</b>/${dr.exercises.length}</span></div>
+        <span class="session-count"><b>${exDone}</b>/${exTotal}</span></div>
       <div class="progress"><span style="width:${allSets.length ? (setsDone / allSets.length) * 100 : 0}%"></span></div>
     </div>
     <section class="card warmup">
@@ -476,7 +484,7 @@ function viewSession() {
     ${cards}
     <section class="card">
       <h2>Terminar sesión</h2>
-      ${(() => { const notDone = dr.exercises.filter((e) => !e.sets.every((x) => x.done)).length; return notDone ? `<div class="note warn small">Quedan ${plural(notDone, 'ejercicio', 'ejercicios')} sin todas las series marcadas.</div>` : '<div class="note ok small">✓ Completaste todas las series.</div>'; })()}
+      ${(() => { const notDone = dr.exercises.filter((e) => !e.skipped && !e.sets.every((x) => x.done)).length; return notDone ? `<div class="note warn small">Quedan ${plural(notDone, 'ejercicio', 'ejercicios')} sin todas las series marcadas.</div>` : '<div class="note ok small">✓ Completaste todas las series.</div>'; })()}
       <span class="field-label">Intensidad percibida</span>
       <div class="chips">${INTENSITY.map(([k, l]) => `<button class="chip ${dr.intensity === k ? 'on' : ''}" data-action="sess-int" data-v="${k}">${l}</button>`).join('')}</div>
       <span class="field-label" style="margin-top:12px">¿Fatiga excesiva?</span>
@@ -494,7 +502,7 @@ function viewSession() {
 
 /** Texto para la pantalla de descanso: qué viene después. */
 function nextSetText(dr) {
-  for (const e of dr.exercises) {
+  for (const e of dr.exercises.filter((x) => !x.skipped)) {
     const j = e.sets.findIndex((s) => !s.done);
     if (j === -1) continue;
     const ex = EXERCISES[e.id];
@@ -873,7 +881,7 @@ function viewGuia() {
     ${sec('Calentamiento', `<ol class="plain small">${WARMUP.map((w) => `<li>${w}</li>`).join('')}</ol>`)}
     ${['A', 'B'].map((r) => sec(`Rutina ${r} · técnica`, ROUTINES[r].map((id) => {
       const e = EXERCISES[id];
-      return `<h3>${e.name}</h3>${exerciseSVG(id)}<p class="small muted">${e.sets} × ${repText(e)} · descanso ${restText(e.rest)}</p><ul class="plain small">${e.tips.map((t) => `<li>${t}</li>`).join('')}</ul>`;
+      return `<h3>${e.name}${e.optional ? ' <span class="pill sm">Opcional</span>' : ''}</h3>${exerciseSVG(id)}<p class="small muted">${e.sets} × ${repText(e)} · descanso ${restText(e.rest)}</p><ul class="plain small">${e.tips.map((t) => `<li>${t}</li>`).join('')}</ul>`;
     }).join(''))).join('')}
     ${sec('Progresión y esfuerzo', `<ol class="plain small">
       <li>Empezar en la parte baja del rango.</li><li>Mantener la carga hasta completar más repeticiones con buena técnica.</li>
@@ -940,7 +948,7 @@ function viewAjustes() {
         <input type="file" id="import-file" accept="application/json,.json" hidden data-bind="import">
         <button class="btn danger block" data-action="reset">Borrar todos los datos</button>
       </div></div>
-    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.6</p>`;
+    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.7</p>`;
 }
 
 function platesSummary() {
@@ -1333,6 +1341,11 @@ const actions = {
     render({ keepScroll: true });
     if (finished) document.getElementById(`ex-${Number(el.dataset.i) + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   },
+  'ex-skip'(el) {
+    const e = db.draft.exercises[el.dataset.i];
+    e.skipped = !e.skipped;
+    commit(); render({ keepScroll: true });
+  },
   'ex-tech'(el) { const e = db.draft.exercises[el.dataset.i]; e.technique = e.technique === el.dataset.v ? '' : el.dataset.v; commit(); render({ keepScroll: true }); },
   'ex-feel'(el) {
     const e = db.draft.exercises[el.dataset.i];
@@ -1376,6 +1389,9 @@ const actions = {
       feel: e.feel || [], technique: e.technique || '', pain: e.painOn ? ((e.pain || '').trim() || 'sí') : '', nextGoal: (e.nextGoal || '').trim(),
       sets: e.sets.map((s) => ({ reps: parseNum(s.reps) ?? 0, rir: s.rir })).filter((s) => s.reps > 0),
     }));
+    const kept = exercises.filter((e, k) => !(dr.exercises[k].skipped || (EXERCISES[e.id].optional && !e.sets.length)));
+    exercises.length = 0;
+    exercises.push(...kept);
     if (!exercises.some((e) => e.sets.length)) return toast('Registrá al menos una serie');
     if (!confirm('¿Guardar la sesión?')) return;
     const session = {

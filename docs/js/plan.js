@@ -16,6 +16,18 @@ export const EXERCISES = {
     ],
     harder: 'pies elevados, pausa abajo de 2 s o bajada de 3–4 s',
   },
+  dominadas_escapulares: {
+    name: 'Dominadas escapulares', sets: 2, repMin: 6, repMax: 8, rest: [60, 90],
+    loaded: false, perSide: false, optional: true,
+    tips: [
+      'Colgado de la barra con agarre prono, brazos estirados: no doblar los codos.',
+      'Bajar los hombros lejos de las orejas moviendo sólo los omóplatos, y volver controlado.',
+      'Pausa breve con los omóplatos abajo.',
+      'Sin balanceo, abdomen contraído.',
+      'No llegar al agotamiento: es preparación técnica para las dominadas pronas.',
+    ],
+    harder: 'pausa de 2 s con los omóplatos abajo o bajada más lenta',
+  },
   dominadas_pronas: {
     name: 'Dominadas pronas', sets: 3, repMin: 4, repMax: 5, rest: [120, 180],
     loaded: false, perSide: false,
@@ -130,7 +142,7 @@ export const EXERCISES = {
 };
 
 export const ROUTINES = {
-  A: ['flexiones', 'dominadas_pronas', 'remo', 'rumano', 'curl'],
+  A: ['flexiones', 'dominadas_escapulares', 'dominadas_pronas', 'remo', 'rumano', 'curl'], // escapulares: opcional
   B: ['bulgara', 'zancadas', 'pike', 'dominadas_supinas', 'puente', 'gemelos'],
 };
 
@@ -281,7 +293,6 @@ export const DEFAULT_SETTINGS = {
 //   primary / secondary: músculos principales y secundarios
 //   cues: puntos técnicos verificables (se evalúan con ✓ / a veces / ✗)
 //   errors: errores frecuentes
-//   accessory: ejercicio complementario sugerido (opcional)
 //   tips: si está, reemplaza las indicaciones originales (correcciones del informe de la semana 1)
 // ---------------------------------------------------------------------------
 export const TECHNIQUE = {
@@ -324,7 +335,18 @@ export const TECHNIQUE = {
       'Descender de manera controlada durante 2–3 segundos.',
       'Sentirlas en bíceps y antebrazos no significa que estén mal: también trabajan.',
     ],
-    accessory: { name: 'Dominadas escapulares', dose: '2 × 6–8', tips: ['Colgado, sin doblar los codos.', 'Mover sólo los omóplatos, de forma controlada.', 'No llegar al agotamiento.'] },
+  },
+  dominadas_escapulares: {
+    primary: ['Trapecio inferior', 'Dorsal ancho'], secondary: ['Romboides', 'Antebrazos (agarre)', 'Core'],
+    cues: [
+      'Brazos estirados, sin doblar los codos',
+      'Hombros bajan lejos de las orejas',
+      'Se mueven sólo los omóplatos',
+      'Sin balanceo',
+      'Pausa breve abajo',
+      'Sin llegar al agotamiento',
+    ],
+    errors: ['Doblar los codos (se convierte en dominada)', 'Balancearse', 'Movimiento brusco o a rebote', 'Encoger los hombros al volver'],
   },
   remo: {
     primary: ['Dorsal ancho', 'Espalda media'], secondary: ['Deltoides posterior', 'Bíceps', 'Antebrazos', 'Lumbares (estabilizan)'],
