@@ -272,5 +272,6 @@ export const DEFAULT_SETTINGS = {
   waterGoal: 8,
   plates: '4x5',     // inventario de discos: 4 discos de 5 kg
   lastBackup: null,
-  theme: 'auto',     // 'auto' | 'light' | 'dark'  // fecha ISO de la última exportación
+  theme: 'auto',
+  onboarded: false,  // ya vio la bienvenida     // 'auto' | 'light' | 'dark'  // fecha ISO de la última exportación
 };

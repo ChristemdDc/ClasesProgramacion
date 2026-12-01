@@ -5,13 +5,15 @@ import {
   WEEKLY_CHECKS, BASELINE, MAX_LOAD_KG,
 } from './plan.js';
 import {
-  todayISO, addDays, longDate, shortDate, dayName, weekNumber, weekDates, dayPlan, scheduledRoutine,
+  todayISO, addDays, mondayOf, dayIndex, longDate, shortDate, dayName, weekNumber, weekDates, dayPlan, scheduledRoutine,
   phaseFor, isReviewWeek, lastExerciseLog, progressionAdvice, exerciseHistory, weeklyWeightAverages,
   weightAdvice, dayTotals, weekStats, fmt, parseNum, plural, parsePlates, achievableLoads, detectPRs,
   fatigueSignals, fourthDayReadiness, sessionsCSV, dailyCSV, calendarICS, daysBetween,
+  streakInfo, weekCompliance, weightTrend, sessionStats, blockMap, shiftProposal, setScheduleOverrides,
 } from './logic.js';
 import { load, save, defaults, migrate, clearAll, requestPersistence } from './store.js';
-import { lineChart, ring } from './charts.js';
+import { lineChart, ring, sparkline } from './charts.js';
+import { exerciseSVG } from './illustrations.js';
 
 let db = load();
 const ui = {
@@ -21,7 +23,11 @@ const ui = {
   foodDate: null,
   week: null,
   openEx: new Set(), // ejercicios completados que el usuario desplegó
+  celebrate: null,    // id de la sesión recién guardada (pantalla de resumen)
+  obStep: 0,          // paso de la bienvenida
 };
+let installPrompt = null; // evento de instalación (Android/Chrome)
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
 
 // ---------- Utilidades ----------
 const $ = (sel) => document.querySelector(sel);
@@ -155,7 +161,21 @@ function heroHTML(d, plan) {
     <div class="hero-choices">
       <button class="${r === 'walk' ? 'on' : ''}" data-action="rest-mark" data-v="walk">🚶 Caminé</button>
       <button class="${r === 'rest' ? 'on' : ''}" data-action="rest-mark" data-v="rest">😴 Descansé</button>
-    </div></section>`;
+    </div>
+    ${shiftOfferHTML(d)}</section>`;
+}
+
+const DAY_SHORT = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+function shiftOfferHTML(d) {
+  const p = shiftProposal(db, d);
+  if (!p || db.rests[d]) return '';
+  const pattern = p.week % 2 === 1 ? ['A', 'B', 'A'] : ['B', 'A', 'B'];
+  const plan = p.days.map((di, i) => `${DAY_SHORT[di]} ${pattern[i]}`).join(' · ');
+  const todayR = pattern[p.days.indexOf(dayIndex(d))];
+  return `<div class="hero-offer">
+    <p><b>¿Con ganas de entrenar hoy?</b> Tu semana quedaría así: ${plan}${p.days.length < 3 ? ' (una sesión menos esta semana)' : ''}. Siempre con un día de descanso entre sesiones.</p>
+    <button class="btn hero-btn" data-action="shift-week">💪 Entrenar hoy · Rutina ${todayR}</button>
+  </div>`;
 }
 
 function viewHoy() {
@@ -168,7 +188,7 @@ function viewHoy() {
   const weightToday = db.weights.find((x) => x.date === d);
   const lastNight = db.sleep[d];
   const water = db.water[d] || 0;
-  const weekDone = w >= 1 ? weekStats(db, w).sessionsDone : 0;
+  const weekDone = w >= 1 ? weekCompliance(db, w).total : 0;
 
   const review = isReviewWeek(w)
     ? `<div class="alert"><span class="alert-icon">📊</span><div><b>Semana de revisión</b>
@@ -188,6 +208,8 @@ function viewHoy() {
       <div class="card-title"><div><span class="kicker">${esc(phase.name)}</span><h2>Esta semana</h2></div>
         <span class="pill">${weekDone}/3 sesiones</span></div>
       ${weekDotsHTML(w)}
+      ${streakHTML()}
+      ${db.schedule[w] ? `<div class="note info small row between"><span>📅 Semana reorganizada: ${db.schedule[w].map((di) => DAY_SHORT[di]).join(' · ')}</span><button class="btn sm ghost" data-action="shift-undo">Deshacer</button></div>` : ''}
       <p class="small muted" style="margin-top:10px">${esc(phase.focus)}</p>
       ${missedNote(w)}
     </section>` : ''}
@@ -206,6 +228,7 @@ function viewHoy() {
     </section>
     <section class="card">
       <h2>Registro de la mañana</h2>
+      ${weightTrendHTML()}
       <div class="grid2">
         <label class="tile-input"><span class="tile-icon">⚖️</span><span class="tile-label">Peso en ayunas</span>
           <span class="tile-field"><input id="q-weight" inputmode="decimal" placeholder="${fmt(s.weightRef)}" value="${weightToday ? fmt(weightToday.kg) : ''}"><em>kg</em></span></label>
@@ -216,6 +239,28 @@ function viewHoy() {
       ${lastNight !== undefined && lastNight < 6 ? '<div class="note warn small">Dormiste poco: si te sentís agotado, reducí una serie por ejercicio o cambiá la sesión por descanso.</div>' : ''}
     </section>
     ${backupReminderHTML()}`;
+}
+
+function streakHTML() {
+  const st = streakInfo(db, today());
+  const msg = st.current >= 2 ? '¡Seguí así!' : st.current === 1 ? 'Primera semana completa' : 'Completá 3/3 para empezar una racha';
+  return `<div class="streak">
+    <span class="streak-fire ${st.current ? 'on' : ''}">🔥</span>
+    <div class="grow"><b>${plural(st.current, 'semana', 'semanas')} seguidas</b><span>${msg}</span></div>
+    <div class="streak-best"><b>${st.best}</b><span>mejor</span></div>
+  </div>`;
+}
+
+function weightTrendHTML() {
+  const t = weightTrend(db.weights, today());
+  if (t.last7 === null) return '';
+  const d = t.delta;
+  const dTxt = d === null ? 'Sin datos de la semana anterior' : `${d > 0 ? '+' : ''}${fmt(d, 2)} kg vs. semana anterior`;
+  const cls = d === null ? '' : d >= 0.05 ? 'up' : d <= -0.05 ? 'down' : 'flat';
+  return `<a class="trend" href="#/progreso" data-action="goto-weight">
+    <div><span class="kicker">Promedio 7 días</span><b>${fmt(t.last7, 1)} kg</b><span class="trend-delta ${cls}">${dTxt}</span></div>
+    ${sparkline(t.points.map((p) => p.kg))}
+  </a>`;
 }
 
 function waterStepper(d) {
@@ -382,7 +427,7 @@ function viewSession() {
         ${e.sets.length > 1 ? `<button class="btn sm ghost" data-action="set-remove" data-i="${i}">− Serie</button>` : ''}
         <button class="btn sm ghost" data-action="timer-start" data-sec="${ex.rest[0]}">${ICON.clock} ${restText([ex.rest[0], ex.rest[0]])}</button>
       </div>
-      <details><summary>Cómo hacerlo bien</summary><ul class="plain small">${ex.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>
+      <details><summary>Cómo hacerlo bien</summary>${exerciseSVG(e.id)}<ul class="plain small">${ex.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>
       <details ${e.notes ? 'open' : ''}><summary>Notas y molestias</summary>
         <textarea data-bind="exnotes" data-i="${i}" placeholder="Opcional">${esc(e.notes)}</textarea></details>
     </section>`;
@@ -415,12 +460,51 @@ function viewSession() {
     </section>`;
 }
 
+/** Texto para la pantalla de descanso: qué viene después. */
+function nextSetText(dr) {
+  for (const e of dr.exercises) {
+    const j = e.sets.findIndex((s) => !s.done);
+    if (j === -1) continue;
+    const ex = EXERCISES[e.id];
+    const load = Number(parseNum(e.load)) > 0 ? ` · ${fmt(parseNum(e.load), 0)} kg` : '';
+    return `<span class="kicker">A continuación</span><b>${esc(ex.name)}</b><span>Serie ${j + 1} de ${e.sets.length} · ${repText(ex)} reps${load}</span>`;
+  }
+  return '<span class="kicker">¡Último ejercicio hecho!</span><b>Guardá la sesión</b><span>Bajá hasta «Terminar sesión».</span>';
+}
+
+function celebrationHTML(s) {
+  const st = sessionStats(s);
+  const prs = detectPRs(db.sessions, s);
+  const streak = streakInfo(db, today());
+  const wk = weekCompliance(db, s.week || 1);
+  const confetti = Array.from({ length: 18 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${(i % 6) * 0.12}s;--r:${(i * 53) % 360}deg"></i>`).join('');
+  return `<section class="celebrate">
+      <div class="confetti" aria-hidden="true">${confetti}</div>
+      <span class="celebrate-emoji">${prs.length ? '🏆' : '🎉'}</span>
+      <h1>¡Sesión completada!</h1>
+      <p>Rutina ${s.routine} · semana ${s.week} · ${wk.total}/3 esta semana</p>
+      <div class="stat-grid">
+        <div><b>${st.minutes === null ? '—' : st.minutes < 1 ? '<1' : st.minutes}</b><span>minutos</span></div>
+        <div><b>${st.sets}</b><span>series</span></div>
+        <div><b>${st.reps}</b><span>repeticiones</span></div>
+        <div><b>${fmt(st.volume, 0)}</b><span>kg movidos</span></div>
+      </div>
+      ${prs.length ? `<div class="pr-list">${prs.map((p) => `<div>🏆 ${esc(prText(p))}</div>`).join('')}</div>` : ''}
+      ${streak.current ? `<p class="celebrate-streak">🔥 Racha: ${plural(streak.current, 'semana', 'semanas')} seguidas</p>` : ''}
+      <p class="celebrate-tip">Ahora: desayuno con proteína y carbohidratos, y a descansar bien esta noche.</p>
+      <a class="btn hero-btn" href="#/hoy">Volver al inicio</a>
+    </section>`;
+}
+
 function viewSessionDetail(id) {
   const s = db.sessions.find((x) => x.id === id);
   if (!s) return `<a class="back" href="#/entreno">‹ Entreno</a><p>Sesión no encontrada.</p>`;
-  return `<a class="back" href="#/entreno">‹ Entreno</a>
-    <h1>Rutina ${s.routine}</h1>
-    <p class="subtitle">${longDate(s.date)} · semana ${s.week}${s.reduced ? ' · reducida' : ''}${s.durationMin ? ` · ${s.durationMin} min` : ''}${s.energy ? ` · energía ${s.energy}/5` : ''}</p>
+  const st = sessionStats(s);
+  const top = ui.celebrate === s.id ? celebrationHTML(s) : `<a class="back" href="#/entreno">‹ Entreno</a>
+    <header class="page-head"><div><p class="eyebrow">${cap(longDate(s.date))}</p><h1>Rutina ${s.routine}</h1></div></header>
+    <div class="stat-row"><div><b>${st.sets}</b><span>series</span></div><div><b>${st.reps}</b><span>reps</span></div><div><b>${fmt(st.volume, 0)}</b><span>kg</span></div><div><b>${st.minutes === null ? '—' : st.minutes < 1 ? '<1' : st.minutes}</b><span>min</span></div></div>`;
+  return `${top}
+    <p class="subtitle">Semana ${s.week}${s.reduced ? ' · reducida' : ''}${s.durationMin ? ` · ${s.durationMin} min` : ''}${s.energy ? ` · energía ${s.energy}/5` : ''}</p>
     <div class="card"><table class="t"><thead><tr><th>Ejercicio</th><th>Carga</th><th class="num">Series</th></tr></thead><tbody>
       ${s.exercises.map((e) => `<tr><td>${EXERCISES[e.id].name}${e.variant ? `<br><span class="muted small">${esc(e.variant)}</span>` : ''}${e.notes ? `<br><span class="small">📝 ${esc(e.notes)}</span>` : ''}</td>
         <td>${loadText(e.load)}</td><td class="num">${e.sets.map((x) => `${x.reps}${x.rir !== '' && x.rir !== undefined ? `<span class="muted small">@${x.rir}</span>` : ''}`).join(' · ') || '—'}</td></tr>`).join('')}
@@ -438,8 +522,33 @@ function viewProgreso() {
   const tabs = [['ejercicios', 'Ejercicios'], ['peso', 'Peso'], ['tests', 'Tests'], ['medidas', 'Medidas']];
   const body = { ejercicios: progEjercicios, peso: progPeso, tests: progTests, medidas: progMedidas }[ui.progressTab]();
   return `<header class="page-head"><div><p class="eyebrow">Se mide en semanas, no en días</p><h1>Progreso</h1></div></header>
+    ${blockMapHTML()}
     <div class="seg">${tabs.map(([k, l]) => `<button data-action="ptab" data-v="${k}" class="${ui.progressTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${body}`;
+}
+
+function blockMapHTML() {
+  const map = blockMap(db, today());
+  const cw = curWeek();
+  const counts = map.flat().reduce((c, d) => ({ ...c, [d.state]: (c[d.state] || 0) + 1 }), {});
+  const cell = (d) => {
+    const inner = `<span>${d.state === 'done' || d.state === 'reduced' ? '✓' : d.state === 'adapted' ? '·' : d.routine}</span>`;
+    const title = `${cap(longDate(d.date))} · Rutina ${d.routine}`;
+    return d.sessionId ? `<a class="bm-cell ${d.state}" href="#/sesion/${d.sessionId}" title="${title}">${inner}</a>` : `<span class="bm-cell ${d.state}" title="${title}">${inner}</span>`;
+  };
+  const short = { Adaptación: 'Adapt.', Construcción: 'Construcción', Progresión: 'Progresión', Evaluación: 'Eval.' };
+  const phaseBands = PHASES.map((p) => `<span style="grid-column:${p.from + 1} / ${p.to + 2}" title="${p.name}">${short[p.name] || p.name}</span>`).join('');
+  return `<section class="card">
+    <div class="card-title"><h2>Bloque de ${TOTAL_WEEKS} semanas</h2><span class="pill">${(counts.done || 0) + (counts.reduced || 0)}/${TOTAL_WEEKS * 3}</span></div>
+    <div class="bm">
+      <div class="bm-grid">
+        <span></span>${['L', 'M', 'S'].map((x, i) => `<span class="bm-day" title="${['1.ª', '2.ª', '3.ª'][i]} sesión">${i + 1}</span>`).join('')}
+        ${map.map((wk, i) => `<div class="bm-week ${i + 1 === cw ? 'now' : ''}"><span class="bm-n">${i + 1}</span>${wk.map(cell).join('')}</div>`).join('')}
+      </div>
+      <div class="bm-phases">${phaseBands}</div>
+    </div>
+    <div class="bm-legend"><span><i class="bm-cell done"></i>Hecha</span><span><i class="bm-cell reduced"></i>Reducida</span><span><i class="bm-cell adapted"></i>Descanso</span><span><i class="bm-cell missed"></i>Perdida</span></div>
+  </section>`;
 }
 
 function progEjercicios() {
@@ -683,7 +792,7 @@ function viewGuia() {
     ${sec('Calentamiento', `<ol class="plain small">${WARMUP.map((w) => `<li>${w}</li>`).join('')}</ol>`)}
     ${['A', 'B'].map((r) => sec(`Rutina ${r} · técnica`, ROUTINES[r].map((id) => {
       const e = EXERCISES[id];
-      return `<h3>${e.name}</h3><p class="small muted">${e.sets} × ${repText(e)} · descanso ${restText(e.rest)}</p><ul class="plain small">${e.tips.map((t) => `<li>${t}</li>`).join('')}</ul>`;
+      return `<h3>${e.name}</h3>${exerciseSVG(id)}<p class="small muted">${e.sets} × ${repText(e)} · descanso ${restText(e.rest)}</p><ul class="plain small">${e.tips.map((t) => `<li>${t}</li>`).join('')}</ul>`;
     }).join(''))).join('')}
     ${sec('Progresión y esfuerzo', `<ol class="plain small">
       <li>Empezar en la parte baja del rango.</li><li>Mantener la carga hasta completar más repeticiones con buena técnica.</li>
@@ -733,6 +842,11 @@ function viewAjustes() {
     <div class="card"><h2>Recordatorios</h2>
       <p class="small muted">Descargá un calendario con las 36 sesiones (rutina A/B de cada día, alarma 06:20), el aviso de las 21:00 para dormir y la revisión semanal del domingo. Abrilo en el móvil para añadirlo a tu calendario.</p>
       <button class="btn block" data-action="calendar">📅 Añadir al calendario (.ics)</button></div>
+    <div class="card"><h2>App</h2>
+      <div class="stack">
+        ${installPrompt ? '<button class="btn primary block" data-action="install">📲 Instalar en el móvil</button>' : ''}
+        <button class="btn block" data-action="ob-restart">👋 Ver la bienvenida otra vez</button>
+      </div></div>
     <div class="card"><h2>Copia de seguridad</h2>
       <p class="small muted">Los datos se guardan sólo en este teléfono. Exportá una copia de vez en cuando.</p>
       <div class="stack">
@@ -744,7 +858,7 @@ function viewAjustes() {
         <input type="file" id="import-file" accept="application/json,.json" hidden data-bind="import">
         <button class="btn danger block" data-action="reset">Borrar todos los datos</button>
       </div></div>
-    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.3</p>`;
+    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.4</p>`;
 }
 
 function platesSummary() {
@@ -755,17 +869,72 @@ function platesSummary() {
   return `Total ${fmt(total, total % 1 ? 1 : 0)} kg${total > MAX_LOAD_KG ? ` (el plan indica ${MAX_LOAD_KG} kg)` : ''} · cargas posibles: ${loads.map((x) => fmt(x, x % 1 ? 1 : 0)).join(', ') || '—'} kg`;
 }
 
+// ---------- Bienvenida (primera vez) ----------
+function isStandalone() {
+  return window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+}
+function viewBienvenida() {
+  const step = ui.obStep;
+  const s = db.settings;
+  const thisMon = mondayOf(today());
+  const nextMon = addDays(thisMon, 7);
+  const dots = `<div class="ob-dots">${[0, 1, 2, 3].map((i) => `<span class="${i === step ? 'on' : i < step ? 'done' : ''}"></span>`).join('')}</div>`;
+  const nav = (nextLabel = 'Siguiente') => `<div class="ob-nav">
+      ${step > 0 ? '<button class="btn ghost" data-action="ob-back">Atrás</button>' : '<span></span>'}
+      <button class="btn primary lg" data-action="${step === 3 ? 'ob-done' : 'ob-next'}">${nextLabel}</button></div>`;
+  let body = '';
+  if (step === 0) {
+    body = `<div class="ob-hero"><img src="icons/icon.svg" alt="" width="88" height="88"><h1>Hipertrofia en casa</h1>
+        <p>Tu plan de 12 semanas, en el bolsillo.</p></div>
+      <ul class="ob-features">
+        <li><span>🏋️</span><div><b>Entrená guiado</b>Series, cargas, descansos y sugerencias para progresar.</div></li>
+        <li><span>📈</span><div><b>Mirá tu progreso</b>Récords, gráficos, peso y racha de constancia.</div></li>
+        <li><span>🍽️</span><div><b>Comé y dormí bien</b>Proteína, calorías, agua y sueño de un vistazo.</div></li>
+        <li><span>🔒</span><div><b>Privado</b>Tus datos quedan sólo en este teléfono.</div></li>
+      </ul>${nav('Empezar')}`;
+  } else if (step === 1) {
+    const opt = (date, label) => `<button class="choice ${s.startDate === date ? 'on' : ''}" data-action="ob-start" data-v="${date}"><span>📅</span>${label}<small>${shortDate(date)}</small></button>`;
+    body = `<h1>¿Cuándo empezás?</h1><p class="muted">El plan se organiza por semanas de lunes a domingo. Si hoy es un día de descanso, desde Hoy podés entrenar igual y la semana se reorganiza.</p>
+      <div class="choices two">${opt(thisMon, 'Esta semana')}${opt(nextMon, 'La próxima')}</div>
+      <label class="tile-input" style="margin-top:14px"><span class="tile-icon">⚖️</span><span class="tile-label">Peso actual</span>
+        <span class="tile-field"><input inputmode="decimal" data-bind="setting" data-k="weightRef" value="${fmt(s.weightRef)}"><em>kg</em></span></label>
+      ${nav()}`;
+  } else if (step === 2) {
+    body = `<h1>Tu equipo y estilo</h1>
+      <section class="card"><h2>Discos</h2>
+        <label class="field"><span>Cantidad × peso (kg)</span><input data-bind="setting-plates" value="${esc(s.plates)}" placeholder="p. ej. 4x5"></label>
+        <p class="hint" id="plates-summary">${esc(platesSummary())}</p></section>
+      <section class="card"><h2>Apariencia</h2>
+        <div class="seg" style="margin:0">${[['auto', 'Auto'], ['light', '☀️ Claro'], ['dark', '🌙 Oscuro']].map(([k, l]) => `<button data-action="theme" data-v="${k}" class="${(s.theme || 'auto') === k ? 'on' : ''}">${l}</button>`).join('')}</div></section>
+      ${nav()}`;
+  } else {
+    const installed = isStandalone();
+    body = `<h1>Instalala en tu móvil</h1>
+      ${installed ? '<div class="note ok">✓ Ya estás usando la app instalada.</div>' : `
+        ${installPrompt ? '<button class="btn primary block lg" data-action="install">📲 Instalar app</button>' : ''}
+        <section class="card"><h2>🤖 Android (Chrome)</h2><p class="small">Menú <b>⋮</b> → <b>Instalar app</b> o <b>Añadir a pantalla de inicio</b>.</p></section>
+        <section class="card"><h2>🍎 iPhone (Safari)</h2><p class="small">Botón <b>Compartir</b> → <b>Añadir a pantalla de inicio</b>. Abrila siempre desde el icono: ahí quedan tus datos.</p></section>`}
+      <p class="muted small">Consejo: exportá una copia de seguridad de vez en cuando desde Más → Ajustes.</p>
+      ${nav('Ir a la app')}`;
+  }
+  return `<div class="ob">${dots}${body}</div>`;
+}
+
 // ---------- Router ----------
 const routes = {
   hoy: viewHoy, entreno: viewEntreno, progreso: viewProgreso, comida: viewComida, mas: viewMas,
-  semana: viewSemana, guia: viewGuia, ajustes: viewAjustes,
+  semana: viewSemana, guia: viewGuia, ajustes: viewAjustes, bienvenida: viewBienvenida,
 };
 const tabOf = { semana: 'mas', guia: 'mas', ajustes: 'mas', sesion: 'entreno' };
 
 let lastRoute = null;
 function render({ keepScroll = false } = {}) {
   const hash = location.hash.replace(/^#\/?/, '') || 'hoy';
-  const [name, param] = hash.split('/');
+  let [name, param] = hash.split('/');
+  setScheduleOverrides(db.schedule);
+  if (!db.settings.onboarded && name !== 'bienvenida') { name = 'bienvenida'; history.replaceState(null, '', '#/bienvenida'); }
+  if (name !== 'sesion' || param !== ui.celebrate) ui.celebrate = name === 'sesion' && param === ui.celebrate ? ui.celebrate : null;
+  document.body.classList.toggle('onboarding', name === 'bienvenida');
   const y = window.scrollY;
   const view = name === 'sesion' ? () => viewSessionDetail(param) : routes[name] || viewHoy;
   const main = $('#view');
@@ -789,28 +958,46 @@ window.addEventListener('hashchange', () => {
 
 // ---------- Temporizador de descanso ----------
 const timer = { end: 0, total: 0, interval: null, audio: null, notified: false };
-function timerStart(sec) {
+function timerStart(sec, { next = '', full = true } = {}) {
   timer.total = sec;
   timer.end = Date.now() + sec * 1000;
   timer.notified = false;
+  timer.full = full;
   try {
     timer.audio ||= new (window.AudioContext || window.webkitAudioContext)();
     timer.audio.resume?.();
   } catch { /* sin audio */ }
-  $('#timer').hidden = false;
+  $('#rest-next').innerHTML = next;
+  $('#rest').classList.remove('done');
   $('#timer').classList.remove('done');
+  $('#rest-label').textContent = 'Descanso';
+  $('#rest-go').textContent = 'Saltar descanso';
+  showTimer();
   clearInterval(timer.interval);
   timer.interval = setInterval(timerTick, 250);
   timerTick();
 }
+function showTimer() {
+  $('#rest').hidden = !timer.full;
+  $('#timer').hidden = timer.full;
+  document.body.classList.toggle('resting', timer.full);
+}
 function timerTick() {
   const left = Math.round((timer.end - Date.now()) / 1000);
   const abs = Math.abs(left);
-  $('#timer-time').textContent = `${left < 0 ? '+' : ''}${Math.floor(abs / 60)}:${String(abs % 60).padStart(2, '0')}`;
-  $('#timer-bar').style.width = `${Math.max(0, Math.min(100, (1 - left / timer.total) * 100))}%`;
+  const txt = `${left < 0 ? '+' : ''}${Math.floor(abs / 60)}:${String(abs % 60).padStart(2, '0')}`;
+  const frac = Math.max(0, Math.min(1, left / timer.total));
+  $('#timer-time').textContent = txt;
+  $('#rest-time').textContent = txt;
+  $('#timer-bar').style.width = `${(1 - frac) * 100}%`;
+  const c = 2 * Math.PI * 88;
+  $('#rest-arc').setAttribute('stroke-dasharray', `${(frac * c).toFixed(1)} ${c.toFixed(1)}`);
   if (left <= 0 && !timer.notified) {
     timer.notified = true;
     $('#timer').classList.add('done');
+    $('#rest').classList.add('done');
+    $('#rest-label').textContent = '¡A por la siguiente!';
+    $('#rest-go').textContent = 'Empezar';
     navigator.vibrate?.([300, 120, 300]);
     beep();
   }
@@ -830,7 +1017,12 @@ function beep() {
     o.stop(ctx.currentTime + t + 0.2);
   });
 }
-function timerStop() { clearInterval(timer.interval); $('#timer').hidden = true; }
+function timerStop() {
+  clearInterval(timer.interval);
+  $('#timer').hidden = true;
+  $('#rest').hidden = true;
+  document.body.classList.remove('resting');
+}
 
 // Pantalla encendida durante la sesión
 let wakeLock = null;
@@ -849,6 +1041,33 @@ document.addEventListener('visibilitychange', syncWakeLock);
 
 // ---------- Acciones (clics) ----------
 const actions = {
+  'ob-next'() { ui.obStep = Math.min(3, ui.obStep + 1); render(); window.scrollTo(0, 0); },
+  'ob-back'() { ui.obStep = Math.max(0, ui.obStep - 1); render(); window.scrollTo(0, 0); },
+  'ob-start'(el) { db.settings.startDate = el.dataset.v; commit(); render({ keepScroll: true }); },
+  'ob-done'() { db.settings.onboarded = true; ui.obStep = 0; commit(); requestPersistence(); location.hash = '#/hoy'; },
+  'ob-restart'() { db.settings.onboarded = false; ui.obStep = 0; commit(); location.hash = '#/bienvenida'; },
+  async install() {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    try { await installPrompt.userChoice; } catch { /* cancelado */ }
+    installPrompt = null;
+    render({ keepScroll: true });
+  },
+  'shift-week'() {
+    const p = shiftProposal(db, today());
+    if (!p) return;
+    db.schedule[p.week] = p.days;
+    setScheduleOverrides(db.schedule);
+    ui.recovery = null;
+    commit(); toast('Semana reorganizada ✓'); location.hash = '#/entreno';
+  },
+  'shift-undo'() {
+    const w = curWeek();
+    if (!confirm('¿Volver al calendario normal (lunes, miércoles y sábado) esta semana? Las sesiones registradas se mantienen.')) return;
+    delete db.schedule[w];
+    setScheduleOverrides(db.schedule);
+    commit(); render({ keepScroll: true });
+  },
   'rest-mark'(el) {
     const d = today();
     db.rests[d] = db.rests[d] === el.dataset.v ? undefined : el.dataset.v;
@@ -900,7 +1119,7 @@ const actions = {
     commit();
     const finished = st.done && e.sets.every((x) => x.done);
     if (finished) ui.openEx.delete(Number(el.dataset.i));
-    if (st.done) timerStart(EXERCISES[e.id].rest[0]);
+    if (st.done) timerStart(EXERCISES[e.id].rest[0], { next: nextSetText(db.draft) });
     navigator.vibrate?.(15);
     render({ keepScroll: true });
     if (finished) document.getElementById(`ex-${Number(el.dataset.i) + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -924,8 +1143,10 @@ const actions = {
   },
   'set-add'(el) { db.draft.exercises[el.dataset.i].sets.push({ reps: '', rir: '', done: false }); commit(); render({ keepScroll: true }); },
   'set-remove'(el) { db.draft.exercises[el.dataset.i].sets.pop(); commit(); render({ keepScroll: true }); },
-  'timer-start'(el) { timerStart(Number(el.dataset.sec)); },
-  'timer-add'(el) { timer.end += Number(el.dataset.sec) * 1000; timer.total = Math.max(1, timer.total + Number(el.dataset.sec)); if (timer.end > Date.now()) { timer.notified = false; $('#timer').classList.remove('done'); } timerTick(); },
+  'timer-start'(el) { timerStart(Number(el.dataset.sec), { next: db.draft ? nextSetText(db.draft) : '' }); },
+  'timer-min'() { timer.full = false; showTimer(); },
+  'timer-expand'() { timer.full = true; showTimer(); },
+  'timer-add'(el) { timer.end += Number(el.dataset.sec) * 1000; timer.total = Math.max(1, timer.total + Number(el.dataset.sec)); if (timer.end > Date.now()) { timer.notified = false; $('#timer').classList.remove('done'); $('#rest').classList.remove('done'); $('#rest-label').textContent = 'Descanso'; $('#rest-go').textContent = 'Saltar descanso'; } timerTick(); },
   'timer-stop'() { timerStop(); },
   energy(el) { db.draft.energy = Number(el.dataset.v); commit(); render({ keepScroll: true }); },
   finish() {
@@ -945,8 +1166,8 @@ const actions = {
     db.sessions = db.sessions.filter((s) => s.id !== session.id).concat(session);
     db.draft = null;
     commit(); timerStop(); syncWakeLock();
-    const prs = detectPRs(db.sessions, session);
-    toast(prs.length ? `Sesión guardada · 🏆 ${plural(prs.length, 'récord', 'récords')}` : 'Sesión guardada 💪');
+    ui.celebrate = session.id;
+    navigator.vibrate?.([60, 60, 120]);
     location.hash = `#/sesion/${session.id}`;
   },
   discard() {
@@ -970,6 +1191,7 @@ const actions = {
   theme(el) { db.settings.theme = el.dataset.v; commit(); applyTheme(); render({ keepScroll: true }); },
   ptab(el) { ui.progressTab = el.dataset.v; render({ keepScroll: true }); },
   'goto-tests'() { ui.progressTab = 'tests'; },
+  'goto-weight'() { ui.progressTab = 'peso'; },
   'weight-add'() {
     const date = $('#w-date').value, kg = parseNum($('#w-kg').value);
     if (!date || kg === null || kg < 30 || kg > 200) return toast('Revisá fecha y peso');

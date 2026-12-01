@@ -38,6 +38,11 @@ export function longDate(s) { return `${dayName(s)} ${shortDate(s)}`; }
 // ---------- Calendario del plan ----------
 export const TRAINING_DAYS = [0, 2, 5]; // lunes, miércoles, sábado
 
+// Semanas reorganizadas por el usuario: { [semana]: [índices de día] } (0 = lunes).
+let SCHEDULE_OVERRIDES = {};
+export function setScheduleOverrides(o) { SCHEDULE_OVERRIDES = o || {}; }
+export function trainingDaysForWeek(week) { return SCHEDULE_OVERRIDES[week] || TRAINING_DAYS; }
+
 /** Semana del plan (1, 2, …) para una fecha. 0 si es antes del inicio. */
 export function weekNumber(startDate, date) {
   const diff = daysBetween(mondayOf(startDate), date);
@@ -51,11 +56,29 @@ export function weekStart(startDate, week) {
 export function scheduledRoutine(startDate, date) {
   const w = weekNumber(startDate, date);
   if (w < 1) return null;
-  const di = dayIndex(date);
-  if (!TRAINING_DAYS.includes(di)) return null;
-  const odd = w % 2 === 1;
-  if (di === 2) return odd ? 'B' : 'A';
-  return odd ? 'A' : 'B';
+  const pos = trainingDaysForWeek(w).indexOf(dayIndex(date));
+  if (pos < 0) return null;
+  const pattern = w % 2 === 1 ? ['A', 'B', 'A'] : ['B', 'A', 'B'];
+  return pattern[pos] || null;
+}
+
+/**
+ * Propuesta para entrenar hoy en un día de descanso: conserva las sesiones ya hechas esta semana
+ * y reparte las restantes desde hoy dejando un día de descanso entre sesiones.
+ * Devuelve { week, days } o null si no corresponde (hoy ya toca, ya entrenó hoy o ayer).
+ */
+export function shiftProposal(db, today = todayISO()) {
+  const start = db.settings.startDate;
+  const w = weekNumber(start, today);
+  if (w < 1 || scheduledRoutine(start, today)) return null;
+  const has = (d) => db.sessions.some((s) => s.date === d);
+  if (has(today) || has(addDays(today, -1))) return null;
+  const t = dayIndex(today);
+  const dates = weekDates(start, w);
+  const days = dates.map((d, i) => (i < t && has(d) ? i : -1)).filter((i) => i >= 0);
+  if (days.length >= 3) return null;
+  for (let d = t; d <= 6 && days.length < 3; d += 2) days.push(d);
+  return { week: w, days };
 }
 
 /** 'A' | 'B' | 'walk' (martes/viernes) | 'rest' (jueves/domingo) | 'before' */
@@ -368,7 +391,7 @@ export function calendarICS(startDate, { weeks = 12, trainTime = '0620', sleepTi
   const ev = [];
   const alarm = (min, text) => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${text}`, `TRIGGER:-PT${min}M`, 'END:VALARM'];
   for (let w = 1; w <= weeks; w++) {
-    for (const di of TRAINING_DAYS) {
+    for (const di of trainingDaysForWeek(w)) {
       const date = addDays(mon, (w - 1) * 7 + di);
       const r = scheduledRoutine(startDate, date);
       ev.push('BEGIN:VEVENT', `UID:hip-${d8(date)}@hipertrofia`, `DTSTAMP:${stamp}`, `DTSTART:${d8(date)}T${trainTime}00`,
@@ -380,4 +403,68 @@ export function calendarICS(startDate, { weeks = 12, trainTime = '0620', sleepTi
   ev.push('BEGIN:VEVENT', 'UID:hip-revision@hipertrofia', `DTSTAMP:${stamp}`, `DTSTART:${d8(addDays(mon, 6))}T${reviewTime}00`, 'DURATION:PT15M',
     `RRULE:FREQ=WEEKLY;UNTIL=${d8(end)}T000000`, 'SUMMARY:📋 Revisión semanal', 'DESCRIPTION:Completar la revisión semanal en la app.', ...alarm(0, 'Revisión semanal'), 'END:VEVENT');
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hipertrofia en casa//ES', 'CALSCALE:GREGORIAN', ...ev, 'END:VCALENDAR'].join('\r\n') + '\r\n';
+}
+
+// ---------- Racha de constancia ----------
+/** Días de entrenamiento cumplidos en una semana: sesiones + días adaptados (descanso por recuperación). */
+export function weekCompliance(db, week) {
+  const dates = weekDates(db.settings.startDate, week);
+  const sessions = db.sessions.filter((s) => dates.includes(s.date)).length;
+  const adapted = dates.filter((d) => scheduledRoutine(db.settings.startDate, d) && db.rests[d] && !db.sessions.some((s) => s.date === d)).length;
+  return { sessions, adapted, total: sessions + adapted, complete: sessions + adapted >= 3 };
+}
+
+/** Semanas seguidas cumpliendo 3/3 (la semana en curso suma sólo si ya está completa). */
+export function streakInfo(db, today = todayISO()) {
+  const cw = weekNumber(db.settings.startDate, today);
+  if (cw < 1) return { current: 0, best: 0, thisWeek: 0 };
+  const done = (w) => weekCompliance(db, w).complete;
+  const thisWeek = weekCompliance(db, cw).total;
+  let current = done(cw) ? 1 : 0;
+  for (let w = cw - 1; w >= 1 && done(w); w--) current++;
+  let best = 0, run = 0;
+  for (let w = 1; w <= cw; w++) {
+    if (done(w)) { run++; best = Math.max(best, run); } else if (w < cw) run = 0;
+  }
+  return { current, best, thisWeek };
+}
+
+// ---------- Tendencia del peso (Hoy) ----------
+export function weightTrend(weights, today = todayISO()) {
+  const inRange = (from, to) => weights.filter((w) => w.date > addDays(today, -from) && w.date <= addDays(today, -to)).map((w) => w.kg);
+  const last7 = avg(inRange(7, 0));
+  const prev7 = avg(inRange(14, 7));
+  const recent = weights.filter((w) => w.date > addDays(today, -28)).sort((a, b) => (a.date < b.date ? -1 : 1));
+  return { last7, prev7, delta: last7 !== null && prev7 !== null ? last7 - prev7 : null, points: recent };
+}
+
+// ---------- Estadísticas de una sesión ----------
+export function sessionStats(session) {
+  let sets = 0, reps = 0, volume = 0;
+  for (const e of session.exercises) {
+    for (const s of e.sets) {
+      if (!(s.reps > 0)) continue;
+      sets++;
+      reps += s.reps;
+      volume += (Number(e.load) || 0) * s.reps;
+    }
+  }
+  return { sets, reps, volume, minutes: typeof session.durationMin === 'number' ? session.durationMin : null };
+}
+
+// ---------- Mapa del bloque de 12 semanas ----------
+/** Estado de cada día de entrenamiento: done | reduced | adapted | missed | today | future */
+export function blockMap(db, today = todayISO(), weeks = TOTAL_WEEKS) {
+  const out = [];
+  for (let w = 1; w <= weeks; w++) {
+    out.push(weekDates(db.settings.startDate, w).filter((d) => scheduledRoutine(db.settings.startDate, d)).map((d) => {
+      const s = db.sessions.find((x) => x.date === d);
+      let state = 'future';
+      if (s) state = s.reduced ? 'reduced' : 'done';
+      else if (d < today) state = db.rests[d] ? 'adapted' : 'missed';
+      else if (d === today) state = 'today';
+      return { date: d, routine: scheduledRoutine(db.settings.startDate, d), state, sessionId: s?.id || null };
+    }));
+  }
+  return out;
 }

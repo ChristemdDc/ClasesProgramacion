@@ -27,7 +27,7 @@
   <main id="view" tabindex="-1"></main>
 
   <div id="timer" class="timer" hidden>
-    <div class="timer-info">
+    <div class="timer-info" data-action="timer-expand" role="button" aria-label="Ver descanso en pantalla completa">
       <span class="timer-label">Descanso</span>
       <span class="timer-time" id="timer-time">0:00</span>
     </div>
@@ -37,6 +37,26 @@
       <button type="button" data-action="timer-stop">Listo</button>
     </div>
     <div class="timer-bar"><span id="timer-bar"></span></div>
+  </div>
+
+  <div id="rest" class="rest" hidden role="dialog" aria-modal="true" aria-labelledby="rest-label">
+    <div class="rest-inner">
+      <span class="rest-label" id="rest-label">Descanso</span>
+      <div class="rest-ring">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <circle cx="100" cy="100" r="88" class="rest-track"/>
+          <circle id="rest-arc" cx="100" cy="100" r="88" class="rest-arc" transform="rotate(-90 100 100)"/>
+        </svg>
+        <div class="rest-time" id="rest-time" aria-live="off">0:00</div>
+      </div>
+      <div class="rest-next" id="rest-next"></div>
+      <div class="rest-actions">
+        <button type="button" data-action="timer-add" data-sec="-15">−15 s</button>
+        <button type="button" data-action="timer-add" data-sec="15">+15 s</button>
+      </div>
+      <button type="button" class="btn primary block lg" data-action="timer-stop" id="rest-go">Saltar descanso</button>
+      <button type="button" class="btn ghost block" data-action="timer-min">Minimizar</button>
+    </div>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

@@ -112,7 +112,23 @@ tests/logic.test.mjs       ← tests de la lógica (node --test)
 | Aviso de copia de seguridad | Si hay sesiones y no se exportó una copia en 14 días, lo recuerda en Hoy. |
 | Detalles | Plurales correctos, etiquetas de gráficos sin recortes, aviso arriba de la pantalla para no tapar el temporizador. |
 
-## 6. Mejoras analizadas y no aplicadas
+## 6. Mejoras v1.2–v1.4 (implementadas)
+
+| Mejora | Qué hace |
+| --- | --- |
+| Rediseño visual | Tarjeta principal del día, anillos de nutrición, sesión guiada con ejercicio actual resaltado y ejercicios hechos plegados, botones +/− para repeticiones. |
+| Tema | Automático, claro u oscuro (Ajustes → Apariencia). |
+| Discos 4 × 5 kg | Cargas posibles 0, 10 y 20 kg; carga inicial 20 kg en remo y rumano, 10 kg en curl. |
+| Entrenar en un día de descanso | Si hoy no toca y ayer no entrenaste, la app propone entrenar y reorganiza el resto de la semana (p. ej. Mar A · Jue B · Sáb A) dejando un día de descanso entre sesiones. Se puede deshacer. |
+| Resumen al terminar | Pantalla de celebración con minutos, series, repeticiones, kg movidos, récords y racha. |
+| Descanso a pantalla completa | Cuenta atrás grande con lo que viene después; se puede minimizar. |
+| Racha de constancia | Semanas seguidas cumpliendo 3/3 (los descansos por recuperación cuentan como adaptación). |
+| Bienvenida | 4 pasos la primera vez: presentación, fecha de inicio y peso, discos y tema, instalación. |
+| Mapa de 12 semanas | Cuadrícula en Progreso con sesiones hechas, reducidas, adaptadas y perdidas. |
+| Tendencia del peso | Promedio de 7 días, diferencia con la semana anterior y minigráfico en Hoy. |
+| Ilustraciones | Figura de cada ejercicio en la guía y durante la sesión. |
+
+## 7. Mejoras analizadas y no aplicadas
 
 1. **Notificaciones push:** requieren un servidor que las envíe y en iPhone sólo funcionan con la app
    instalada. El calendario `.ics` cubre los recordatorios con alarmas nativas y sin servidor.
@@ -122,7 +138,7 @@ tests/logic.test.mjs       ← tests de la lógica (node --test)
 3. **Rutina del 4º día:** el plan no la define. La app indica cuándo estás listo, pero qué ejercicios
    agregar (y qué día, para no entrenar los mismos músculos en días seguidos) es una decisión del plan.
 
-## 7. Cómo publicarla e instalarla
+## 8. Cómo publicarla e instalarla
 
 1. En GitHub: *Settings → Pages → Build and deployment → Deploy from a branch*, elegir la rama y
    la carpeta **`/docs`**.

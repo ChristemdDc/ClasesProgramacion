@@ -98,3 +98,61 @@ test('plurales', () => {
   assert.equal(plural(1, 'pesaje', 'pesajes'), '1 pesaje');
   assert.equal(plural(0, 'pesaje', 'pesajes'), '0 pesajes');
 });
+
+import { streakInfo, weekCompliance, weightTrend, sessionStats, blockMap } from '../docs/js/logic.js';
+
+test('racha de constancia', () => {
+  const db = defaults();
+  db.settings.startDate = '2026-11-30';
+  const add = (d) => db.sessions.push({ id: d, date: d, exercises: [] });
+  ['2026-11-30', '2026-12-02', '2026-12-05', '2026-12-07', '2026-12-09'].forEach(add);
+  db.rests['2026-12-12'] = 'walk'; // sábado adaptado por recuperación
+  assert.equal(weekCompliance(db, 2).complete, true);
+  assert.deepEqual(streakInfo(db, '2026-12-14'), { current: 2, best: 2, thisWeek: 0 });
+  // semana 3 incompleta → la racha se corta al pasar a la semana 4
+  add('2026-12-14');
+  assert.equal(streakInfo(db, '2026-12-21').current, 0);
+  assert.equal(streakInfo(db, '2026-12-21').best, 2);
+});
+
+test('tendencia del peso, estadísticas y mapa', () => {
+  const w = [{ date: '2026-11-20', kg: 64 }, { date: '2026-11-22', kg: 64.2 }, { date: '2026-11-28', kg: 64.4 }, { date: '2026-11-30', kg: 64.6 }];
+  const t = weightTrend(w, '2026-11-30');
+  assert.equal(t.last7, 64.5);
+  assert.equal(t.prev7, 64.1);
+  assert.ok(Math.abs(t.delta - 0.4) < 1e-9);
+  assert.deepEqual(sessionStats({ durationMin: 40, exercises: [{ load: 10, sets: [{ reps: 12 }, { reps: 10 }] }, { load: 0, sets: [{ reps: 8 }, { reps: 0 }] }] }),
+    { sets: 3, reps: 30, volume: 220, minutes: 40 });
+  const db = defaults();
+  db.settings.startDate = '2026-11-30';
+  db.sessions.push({ id: 'x', date: '2026-11-30', reduced: true, exercises: [] });
+  const m = blockMap(db, '2026-12-02');
+  assert.equal(m.length, 12);
+  assert.deepEqual(m[0].map((d) => d.state), ['reduced', 'today', 'future']);
+  assert.deepEqual(m[0].map((d) => d.routine), ['A', 'B', 'A']);
+  assert.equal(m[1][0].routine, 'B');
+});
+
+import { shiftProposal, setScheduleOverrides, scheduledRoutine as sr, dayPlan as dp } from '../docs/js/logic.js';
+
+test('entrenar en un día de descanso reorganiza la semana', () => {
+  const db = defaults();
+  db.settings.startDate = '2026-11-30';
+  setScheduleOverrides({});
+  // Martes 1/12 sin entrenar el lunes → mar, jue, sáb
+  const p = shiftProposal(db, '2026-12-01');
+  assert.deepEqual(p, { week: 1, days: [1, 3, 5] });
+  setScheduleOverrides({ 1: p.days });
+  assert.deepEqual(['2026-12-01', '2026-12-03', '2026-12-05'].map((d) => sr(db.settings.startDate, d)), ['A', 'B', 'A']);
+  assert.equal(sr(db.settings.startDate, '2026-11-30'), null); // el lunes ya no cuenta como perdido
+  assert.equal(dp(db.settings.startDate, '2026-12-02'), 'rest');
+  assert.equal(sr(db.settings.startDate, '2026-12-07'), 'B'); // la semana 2 sigue normal
+  setScheduleOverrides({});
+  // Si entrenó ayer, no se propone (hace falta descanso)
+  db.sessions.push({ id: 'm', date: '2026-11-30', exercises: [] });
+  assert.equal(shiftProposal(db, '2026-12-01'), null);
+  // Lunes hecho, miércoles perdido, jueves → lun, jue, sáb
+  assert.deepEqual(shiftProposal(db, '2026-12-03'), { week: 1, days: [0, 3, 5] });
+  // En un día que ya toca entrenar no hay propuesta
+  assert.equal(shiftProposal(db, '2026-12-02'), null);
+});

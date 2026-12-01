@@ -1,8 +1,8 @@
 // Service worker: guarda la app en caché para usarla sin conexión.
-const CACHE = 'hipertrofia-v4';
+const CACHE = 'hipertrofia-v5';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css',
-  'js/app.js', 'js/plan.js', 'js/logic.js', 'js/store.js', 'js/charts.js',
+  'js/app.js', 'js/plan.js', 'js/logic.js', 'js/store.js', 'js/charts.js', 'js/illustrations.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 

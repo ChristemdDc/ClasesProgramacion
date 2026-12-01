@@ -43,3 +43,16 @@ export function ring(value, goal, { label = '', unit = '', tone = 'kcal', size =
     <div class="ring-label">${label}<small>de ${Math.round(goal)}</small></div>
   </div>`;
 }
+
+// Minigráfico sin ejes. values: números en orden temporal.
+export function sparkline(values, { width = 120, height = 36 } = {}) {
+  if (values.length < 2) return '';
+  let min = Math.min(...values), max = Math.max(...values);
+  if (min === max) { min -= 0.5; max += 0.5; }
+  const x = (i) => 3 + (i * (width - 6)) / (values.length - 1);
+  const y = (v) => 4 + (1 - (v - min) / (max - min)) * (height - 8);
+  const pts = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const last = values.length - 1;
+  return `<svg class="spark" viewBox="0 0 ${width} ${height}" aria-hidden="true">
+    <polyline points="${pts}" class="spark-line"/><circle cx="${x(last)}" cy="${y(values[last])}" r="3" class="spark-dot"/></svg>`;
+}
