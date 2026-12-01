@@ -2,7 +2,7 @@
 import {
   EXERCISES, ROUTINES, WARMUP, PHASES, TOTAL_WEEKS, MORNING_SCHEDULE, SLEEP_SCHEDULE, SLEEP_HABITS,
   RESTRICTIONS, RECOVERY_RULES, PRINCIPLES, SUPPLEMENTS, APPETITE_TIPS, MEALS_EXAMPLE, QUICK_FOODS,
-  WEEKLY_CHECKS, BASELINE, MAX_LOAD_KG,
+  WEEKLY_CHECKS, BASELINE, MAX_LOAD_KG, EVAL_STAGES, FEEL_NOTE, INTENSITY,
 } from './plan.js';
 import {
   todayISO, addDays, mondayOf, dayIndex, longDate, shortDate, dayName, weekNumber, weekDates, dayPlan, scheduledRoutine,
@@ -10,6 +10,7 @@ import {
   weightAdvice, dayTotals, weekStats, fmt, parseNum, plural, parsePlates, achievableLoads, detectPRs,
   fatigueSignals, fourthDayReadiness, sessionsCSV, dailyCSV, calendarICS, daysBetween,
   streakInfo, weekCompliance, weightTrend, sessionStats, blockMap, shiftProposal, setScheduleOverrides,
+  evalStageFor, nextEvalStage, techniqueScore, evalHistory, extraSets,
 } from './logic.js';
 import { load, save, defaults, migrate, clearAll, requestPersistence } from './store.js';
 import { lineChart, ring, sparkline } from './charts.js';
@@ -222,6 +223,7 @@ function viewHoy() {
     ${heroHTML(d, plan)}
     ${fatigueHTML()}
     ${review}
+    ${evalAlertHTML()}
     ${w >= 1 ? `<section class="card">
       <div class="card-title"><div><span class="kicker">${esc(phase.name)}</span><h2>Esta semana</h2></div>
         <span class="pill">${weekDone}/3 sesiones</span></div>
@@ -389,6 +391,7 @@ function newDraft(routine, reduced, date = today()) {
       const planned = Math.max(1, ex.sets - (reduced ? 1 : 0));
       return {
         id, plannedSets: planned, load: last ? (last.load || '') : ex.startLoad || '', variant: last?.variant || '', notes: '',
+        feel: [], technique: '', painOn: false, pain: '', nextGoal: '',
         sets: Array.from({ length: planned }, () => ({ reps: '', rir: '', done: false })),
       };
     }),
@@ -420,6 +423,8 @@ function viewSession() {
     return `<section class="card ex ${complete ? 'complete' : ''} ${i === current ? 'current' : ''}" id="ex-${i}">
       ${head}
       ${last ? `<div class="ex-last"><span class="pill sm">Última vez</span> ${loadText(last.load)}${last.variant ? ` · ${esc(last.variant)}` : ''} · ${last.sets.map((s) => s.reps || '–').join(' / ')}</div>` : ''}
+      <div class="muscles"><span class="m-primary">${ex.primary.join(' · ')}</span>${ex.secondary.map((m) => `<span>${esc(m)}</span>`).join('')}</div>
+      ${last?.nextGoal ? `<div class="goal">🎯 <b>Objetivo de hoy:</b> ${esc(last.nextGoal)}</div>` : ''}
       <div class="note ${adv.level} small">${esc(adv.text)}</div>
       <div class="grid2">
         <label class="field"><span>${ex.loaded ? 'Carga (kg)' : 'Lastre (kg)'}</span>
@@ -448,9 +453,10 @@ function viewSession() {
         ${e.sets.length > 1 ? `<button class="btn sm ghost" data-action="set-remove" data-i="${i}">− Serie</button>` : ''}
         <button class="btn sm ghost" data-action="timer-start" data-sec="${ex.rest[0]}">${ICON.clock} ${restText([ex.rest[0], ex.rest[0]])}</button>
       </div>
-      <details><summary>Cómo hacerlo bien</summary>${exerciseSVG(e.id)}<ul class="plain small">${ex.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>
-      <details ${e.notes ? 'open' : ''}><summary>Notas y molestias</summary>
-        <textarea data-bind="exnotes" data-i="${i}" placeholder="Opcional">${esc(e.notes)}</textarea></details>
+      <details><summary>Cómo hacerlo bien</summary>${exerciseSVG(e.id)}<ul class="plain small">${ex.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+        <h3>Errores frecuentes</h3><ul class="plain small errors">${ex.errors.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+        ${ex.accessory ? `<div class="note info small"><b>Complementario: ${esc(ex.accessory.name)} ${ex.accessory.dose}.</b> ${ex.accessory.tips.map(esc).join(' ')}</div>` : ''}</details>
+      ${techBlockHTML(e, i, ex, adv)}
     </section>`;
   }).join('');
 
@@ -470,7 +476,12 @@ function viewSession() {
     ${cards}
     <section class="card">
       <h2>Terminar sesión</h2>
-      <span class="field-label">¿Cómo fue tu energía?</span>
+      ${(() => { const notDone = dr.exercises.filter((e) => !e.sets.every((x) => x.done)).length; return notDone ? `<div class="note warn small">Quedan ${plural(notDone, 'ejercicio', 'ejercicios')} sin todas las series marcadas.</div>` : '<div class="note ok small">✓ Completaste todas las series.</div>'; })()}
+      <span class="field-label">Intensidad percibida</span>
+      <div class="chips">${INTENSITY.map(([k, l]) => `<button class="chip ${dr.intensity === k ? 'on' : ''}" data-action="sess-int" data-v="${k}">${l}</button>`).join('')}</div>
+      <span class="field-label" style="margin-top:12px">¿Fatiga excesiva?</span>
+      <div class="chips"><button class="chip ${dr.fatigue === 'no' ? 'on' : ''}" data-action="sess-fat" data-v="no">No</button><button class="chip ${dr.fatigue === 'yes' ? 'on' : ''}" data-action="sess-fat" data-v="yes">Sí</button></div>
+      <span class="field-label" style="margin-top:12px">¿Cómo fue tu energía?</span>
       <div class="rating">${[1, 2, 3, 4, 5].map((n) => `<button data-action="energy" data-v="${n}" class="${dr.energy === n ? 'on' : ''}">${['😩', '😕', '😐', '🙂', '💪'][n - 1]}<small>${n}</small></button>`).join('')}</div>
       <label class="field" style="margin-top:12px"><span>Notas de la sesión</span>
         <textarea data-bind="notes" placeholder="Sueño, energía, molestias…">${esc(dr.notes)}</textarea></label>
@@ -511,10 +522,48 @@ function celebrationHTML(s) {
         <div><b>${fmt(st.volume, 0)}</b><span>kg movidos</span></div>
       </div>
       ${prs.length ? `<div class="pr-list">${prs.map((p) => `<div>🏆 ${esc(prText(p))}</div>`).join('')}</div>` : ''}
+      ${s.intensity || s.fatigue ? `<p class="celebrate-meta">${s.intensity ? `Intensidad: ${INTENSITY.find((x) => x[0] === s.intensity)?.[1]}` : ''}${s.intensity && s.fatigue ? ' · ' : ''}${s.fatigue ? `Fatiga excesiva: ${s.fatigue === 'yes' ? 'sí' : 'no'}` : ''}</p>` : ''}
       ${streak.current ? `<p class="celebrate-streak">🔥 Racha: ${plural(streak.current, 'semana', 'semanas')} seguidas</p>` : ''}
       <p class="celebrate-tip">Ahora: desayuno con proteína y carbohidratos, y a descansar bien esta noche.</p>
       <a class="btn hero-btn" href="#/hoy">Volver al inicio</a>
     </section>`;
+}
+
+const TECH_LABEL = { ok: '✓ técnica', partial: '~ técnica a medias', bad: '✗ técnica a mejorar' };
+function exTechLine(e) {
+  const parts = [];
+  if (e.technique) parts.push(`<span class="pill sm tech-${e.technique}">${TECH_LABEL[e.technique]}</span>`);
+  if (e.feel?.length) parts.push(`<span class="small muted">Sentido en: ${e.feel.map(esc).join(', ')}</span>`);
+  if (e.pain) parts.push(`<span class="small" style="color:var(--bad)">⚠️ Molestia: ${esc(e.pain)}</span>`);
+  if (e.nextGoal) parts.push(`<span class="small">🎯 ${esc(e.nextGoal)}</span>`);
+  return parts.length ? `<div class="tech-line">${parts.join('')}</div>` : '';
+}
+function extraSetsHTML(s) {
+  const x = extraSets(s);
+  return x.length ? `<div class="note info small">Registraste más series de las planificadas en ${x.map((e) => `${exName(e.id)} (${e.done} de ${e.planned})`).join(', ')}. Está bien si fue a propósito; si no, ajustá la próxima vez para no sumar volumen sin querer.</div>` : '';
+}
+
+function techBlockHTML(e, i, ex, adv) {
+  const filled = e.technique || (e.feel && e.feel.length) || e.painOn || e.notes || e.nextGoal;
+  const allDone = e.sets.length && e.sets.every((x) => x.done);
+  const muscles = [...ex.primary, ...ex.secondary];
+  const tech = [['ok', '✓ Sí'], ['partial', '~ A medias'], ['bad', '✗ No']];
+  return `<details class="tech" ${allDone || filled ? 'open' : ''}><summary>Técnica, sensaciones y objetivo${e.technique ? ` <span class="pill sm tech-${e.technique}">${tech.find((t) => t[0] === e.technique)[1]}</span>` : ''}</summary>
+    <span class="field-label">¿Mantuviste la técnica?</span>
+    <div class="seg tri">${tech.map(([k, l]) => `<button data-action="ex-tech" data-i="${i}" data-v="${k}" class="${e.technique === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <span class="field-label">¿Dónde lo sentiste?</span>
+    <div class="chips">${muscles.map((m, k) => `<button class="chip ${(e.feel || []).includes(m) ? 'on' : ''}" data-action="ex-feel" data-i="${i}" data-m="${k}">${esc(m)}</button>`).join('')}</div>
+    <p class="hint">${FEEL_NOTE}</p>
+    <span class="field-label" style="margin-top:12px">Molestias o dolor</span>
+    <div class="chips"><button class="chip ${!e.painOn ? 'on' : ''}" data-action="ex-pain" data-i="${i}" data-v="0">Ninguna</button><button class="chip ${e.painOn ? 'on' : ''}" data-action="ex-pain" data-i="${i}" data-v="1">Sí</button></div>
+    ${e.painOn ? `<input style="margin-top:8px" data-bind="pain" data-i="${i}" value="${esc(e.pain || '')}" placeholder="¿Dónde y cómo? p. ej. hombro derecho, leve">` : ''}
+    <label class="field" style="margin-top:12px"><span>Observaciones</span><textarea data-bind="exnotes" data-i="${i}" placeholder="Opcional">${esc(e.notes)}</textarea></label>
+    <label class="field" style="margin-top:10px"><span>🎯 Próximo objetivo</span><input data-bind="nextGoal" data-i="${i}" value="${esc(e.nextGoal || '')}" placeholder="p. ej. ${esc(goalPlaceholder(ex, e))}"></label>
+  </details>`;
+}
+function goalPlaceholder(ex, e) {
+  const load = parseNum(e.load);
+  return `${load > 0 ? `${fmt(load, load % 1 ? 1 : 0)} kg · ` : ''}${e.plannedSets} × ${repText(ex)}${ex.loaded ? '' : ' limpias'}`;
 }
 
 function viewSessionDetail(id) {
@@ -525,9 +574,10 @@ function viewSessionDetail(id) {
     <header class="page-head"><div><p class="eyebrow">${cap(longDate(s.date))}</p><h1>Rutina ${s.routine}</h1></div></header>
     <div class="stat-row"><div><b>${st.sets}</b><span>series</span></div><div><b>${st.reps}</b><span>reps</span></div><div><b>${fmt(st.volume, 0)}</b><span>kg</span></div><div><b>${st.minutes === null ? '—' : st.minutes < 1 ? '<1' : st.minutes}</b><span>min</span></div></div>`;
   return `${top}
-    <p class="subtitle">Semana ${s.week}${s.reduced ? ' · reducida' : ''}${s.durationMin ? ` · ${s.durationMin} min` : ''}${s.energy ? ` · energía ${s.energy}/5` : ''}</p>
+    ${extraSetsHTML(s)}
+    <p class="subtitle">Semana ${s.week}${s.reduced ? ' · reducida' : ''}${s.durationMin ? ` · ${s.durationMin} min` : ''}${s.energy ? ` · energía ${s.energy}/5` : ''}${s.intensity ? ` · ${INTENSITY.find((x) => x[0] === s.intensity)?.[1].toLowerCase()}` : ''}${s.fatigue === 'yes' ? ' · fatiga excesiva' : ''}</p>
     <div class="card"><table class="t"><thead><tr><th>Ejercicio</th><th>Carga</th><th class="num">Series</th></tr></thead><tbody>
-      ${s.exercises.map((e) => `<tr><td>${EXERCISES[e.id].name}${e.variant ? `<br><span class="muted small">${esc(e.variant)}</span>` : ''}${e.notes ? `<br><span class="small">📝 ${esc(e.notes)}</span>` : ''}</td>
+      ${s.exercises.map((e) => `<tr><td>${EXERCISES[e.id].name}${e.variant ? `<br><span class="muted small">${esc(e.variant)}</span>` : ''}${e.notes ? `<br><span class="small">📝 ${esc(e.notes)}</span>` : ''}${exTechLine(e)}</td>
         <td>${loadText(e.load)}</td><td class="num">${e.sets.map((x) => `${x.reps}${x.rir !== '' && x.rir !== undefined ? `<span class="muted small">@${x.rir}</span>` : ''}`).join(' · ') || '—'}</td></tr>`).join('')}
     </tbody></table>
     ${s.notes ? `<p class="small">📝 ${esc(s.notes)}</p>` : ''}</div>
@@ -594,6 +644,15 @@ function progEjercicios() {
         <div><div class="kicker">Más reps</div><div class="big">${bestTotal}</div><span class="small muted">totales</span></div></div>` : ''}
     </div>
     ${usesLoad ? `<div class="card"><h2>Carga (kg)</h2>${lineChart(hist.map((h) => ({ label: shortDate(h.date), y: h.load })), { unit: 'kg', decimals: 1 })}</div>` : ''}
+    ${(() => {
+      const th = evalHistory(db, id);
+      const recent = exerciseHistory(db.sessions, id).length ? db.sessions.filter((x) => x.exercises.some((e) => e.id === id && e.technique)).sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-6) : [];
+      if (!th.length && !recent.length) return '';
+      return `<div class="card"><div class="card-title"><h2>Técnica</h2><a class="link" href="#/evaluacion" data-action="eval-pick" data-ex="${id}">Evaluaciones ›</a></div>
+        ${th.length ? `<div class="score-row">${th.map((h) => `<div><span class="score-badge ${scoreClass(h.score)}">${h.score ?? '—'}%</span><small>sem. ${h.week}</small></div>`).join('')}</div>` : ''}
+        ${recent.length ? `<p class="small muted" style="margin-top:8px">Autoevaluación por sesión: ${recent.map((x) => { const e = x.exercises.find((y) => y.id === id); return `<span class="pill sm tech-${e.technique}">${shortDate(x.date)}</span>`; }).join(' ')}</p>` : ''}
+      </div>`;
+    })()}
     <div class="card"><h2>Repeticiones totales</h2>${lineChart(hist.map((h) => ({ label: shortDate(h.date), y: h.total })), { unit: 'reps' })}</div>
     <div class="card"><h2>Historial</h2>
       ${hist.length ? `<table class="t"><thead><tr><th>Fecha</th><th>Carga</th><th class="num">Reps</th></tr></thead><tbody>
@@ -700,6 +759,7 @@ function viewComida() {
 function viewMas() {
   const items = [
     ['#/semana', '📋', 'Revisión semanal', 'Lista de control y resumen para copiar'],
+    ['#/evaluacion', '🎯', 'Evaluación técnica', 'Ejecución y control, semanas 1, 2, 4, 8 y 12'],
     ['#/guia', '📖', 'Guía del plan', 'Técnica, horarios, seguridad, sueño'],
     ['#/ajustes', '⚙️', 'Ajustes', 'Fecha de inicio, objetivos, discos, copias'],
   ];
@@ -880,7 +940,7 @@ function viewAjustes() {
         <input type="file" id="import-file" accept="application/json,.json" hidden data-bind="import">
         <button class="btn danger block" data-action="reset">Borrar todos los datos</button>
       </div></div>
-    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.5</p>`;
+    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.6</p>`;
 }
 
 function platesSummary() {
@@ -942,12 +1002,132 @@ function viewBienvenida() {
   return `<div class="ob">${dots}${body}</div>`;
 }
 
+// ---------- Evaluación técnica ----------
+const CUE_STATES = [[2, '✓', 'Sí'], [1, '~', 'A veces'], [0, '✗', 'No']];
+const stageDone = (w) => db.evaluations.find((v) => v.stageWeek === w);
+function pendingStage() {
+  const w = curWeek();
+  return EVAL_STAGES.find((e) => e.week <= w && !stageDone(e.week)) || null;
+}
+function scoreClass(sc) { return sc === null ? '' : sc >= 80 ? 'good' : sc >= 50 ? 'mid' : 'low'; }
+
+function viewEvaluacion(param) {
+  if (param === 'nueva') return viewEvalForm();
+  if (param) return viewEvalDetail(param);
+  const w = curWeek();
+  const ex = ui.evalEx || 'dominadas_pronas';
+  const hist = evalHistory(db, ex);
+  const stages = EVAL_STAGES.map((st) => {
+    const done = stageDone(st.week);
+    const state = done ? 'done' : st.week === w ? 'now' : st.week < w ? 'late' : 'next';
+    const right = done ? `<a class="btn sm ghost" href="#/evaluacion/${done.id}">Ver</a>`
+      : state === 'now' || state === 'late' ? `<button class="btn sm primary" data-action="ev-new" data-stage="${st.week}">Evaluar</button>`
+      : `<span class="pill sm">Semana ${st.week}</span>`;
+    return `<li class="stage ${state}"><span class="stage-dot">${done ? '✓' : st.week}</span>
+      <div class="grow"><b>${st.name}</b><span>${done ? `Hecha el ${shortDate(done.date)}` : state === 'late' ? 'Pendiente: podés hacerla ahora' : esc(st.focus)}</span></div>${right}</li>`;
+  }).join('');
+  const opts = Object.entries(ROUTINES).map(([r, ids]) => `<optgroup label="Rutina ${r}">${ids.map((x) => `<option value="${x}" ${x === ex ? 'selected' : ''}>${EXERCISES[x].name}</option>`).join('')}</optgroup>`).join('');
+  return `<a class="back" href="#/mas">‹ Más</a>
+    <header class="page-head"><div><p class="eyebrow">No sólo cuántas: cómo</p><h1>Evaluación técnica</h1></div></header>
+    <section class="card"><p class="small">Independiente del registro de cargas: compará si mejoraste la <b>ejecución y el control</b>, no sólo si pasaste de 5 a 7 dominadas.</p>
+      <div class="note info small">${FEEL_NOTE}</div></section>
+    <section class="card"><h2>Etapas del ciclo</h2><ul class="stages">${stages}</ul>
+      <button class="btn block" style="margin-top:10px" data-action="ev-new">+ Evaluación extra</button></section>
+    <section class="card"><h2>Comparar un ejercicio</h2>
+      <select data-bind="eval-ex" aria-label="Ejercicio">${opts}</select>
+      ${hist.length ? `<table class="t" style="margin-top:10px"><thead><tr><th>Sem.</th><th class="num">Técnica</th><th class="num">Control</th><th>Rendimiento</th></tr></thead><tbody>
+        ${hist.map((h, k) => {
+          const prev = hist[k - 1];
+          const d = prev && h.score !== null && prev.score !== null ? h.score - prev.score : null;
+          return `<tr><td>${h.week}</td><td class="num"><b class="score ${scoreClass(h.score)}">${h.score ?? '—'}%</b>${d ? `<br><span class="small ${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d}</span>` : ''}</td>
+            <td class="num">${h.control ? `${h.control}/5` : '—'}</td>
+            <td class="small">${h.perf ? `${loadText(h.perf.load)} · ${h.perf.reps.join('/')}` : '—'}${h.feel.length ? `<br><span class="muted">${h.feel.map(esc).join(', ')}</span>` : ''}</td></tr>`;
+        }).join('')}</tbody></table>` : emptyState('🎯', 'Sin evaluaciones de este ejercicio', 'Hacé la evaluación inicial para tener un punto de partida.')}
+    </section>`;
+}
+
+function newEvalDraft(stageWeek) {
+  const last = [...db.sessions].sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  return {
+    id: uid(), date: today(), week: Math.max(1, curWeek()), stageWeek: stageWeek ?? null,
+    routines: [last?.routine || 'A'], exercises: {}, general: '',
+  };
+}
+
+function viewEvalForm() {
+  const dr = db.evalDraft;
+  if (!dr) return `<a class="back" href="#/evaluacion">‹ Evaluación técnica</a><p>No hay una evaluación en curso.</p>`;
+  const stage = dr.stageWeek ? EVAL_STAGES.find((e) => e.week === dr.stageWeek) : null;
+  const ids = ['A', 'B'].filter((r) => dr.routines.includes(r)).flatMap((r) => ROUTINES[r]);
+  const cards = ids.map((id) => {
+    const ex = EXERCISES[id];
+    const ev = dr.exercises[id] || {};
+    const sc = techniqueScore(ev);
+    const perf = lastExerciseLog(db.sessions, id);
+    const prevEval = evalHistory(db, id).slice(-1)[0];
+    const muscles = [...ex.primary, ...ex.secondary];
+    return `<section class="card ev-card">
+      <div class="card-title"><div><h2 style="margin:0">${ex.name}</h2><span class="small muted">${perf ? `Último registro: ${loadText(perf.load)} · ${perf.sets.map((x) => x.reps).join('/')}` : 'Sin registros todavía'}</span></div>
+        <span class="score-badge ${scoreClass(sc)}">${sc === null ? '—' : `${sc}%`}</span></div>
+      ${prevEval ? `<p class="hint">Evaluación anterior (semana ${prevEval.week}): ${prevEval.score ?? '—'}%${prevEval.control ? ` · control ${prevEval.control}/5` : ''}</p>` : ''}
+      <details><summary>Ver técnica</summary>${exerciseSVG(id)}<ul class="plain small errors">${ex.errors.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>
+      <ul class="cues">${ex.cues.map((c, k) => `<li><span>${esc(c)}</span><div class="tri3">${CUE_STATES.map(([v, sym, l]) => `<button data-action="ev-cue" data-ex="${id}" data-k="${k}" data-v="${v}" class="${ev.cues?.[k] === v ? `on s${v}` : ''}" aria-label="${l}">${sym}</button>`).join('')}</div></li>`).join('')}</ul>
+      <span class="field-label">Control y ritmo (1–5)</span>
+      <div class="rating small-rating">${[1, 2, 3, 4, 5].map((n) => `<button data-action="ev-control" data-ex="${id}" data-v="${n}" class="${ev.control === n ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <span class="field-label" style="margin-top:12px">Sensación muscular</span>
+      <div class="chips">${muscles.map((m, k) => `<button class="chip ${(ev.feel || []).includes(m) ? 'on' : ''}" data-action="ev-feel" data-ex="${id}" data-m="${k}">${esc(m)}</button>`).join('')}</div>
+      <label class="field" style="margin-top:12px"><span>Correcciones y notas</span><textarea data-bind="ev-notes" data-ex="${id}" placeholder="p. ej. revisar activación escapular">${esc(ev.notes || '')}</textarea></label>
+    </section>`;
+  }).join('');
+  return `<a class="back" href="#/evaluacion">‹ Evaluación técnica</a>
+    <header class="page-head"><div><p class="eyebrow">Semana ${dr.week}${stage ? ` · ${stage.name}` : ' · evaluación extra'}</p><h1>Evaluar técnica</h1></div></header>
+    ${stage ? `<div class="note info small">${esc(stage.focus)}</div>` : ''}
+    <section class="card"><p class="small">Marcá cada punto con <b>✓</b> sí, <b>~</b> a veces o <b>✗</b> no. Si podés, grabate de costado con el móvil: la técnica se ve mejor de lo que se siente.</p>
+      <span class="field-label">Rutinas a evaluar</span>
+      <div class="chips">${['A', 'B'].map((r) => `<button class="chip ${dr.routines.includes(r) ? 'on' : ''}" data-action="ev-routine" data-v="${r}">Rutina ${r}</button>`).join('')}</div></section>
+    ${cards}
+    <section class="card"><label class="field"><span>Conclusión general</span><textarea data-bind="ev-general" placeholder="Qué mejoró, qué corregir, objetivo hasta la próxima evaluación">${esc(dr.general)}</textarea></label>
+      <div class="stack" style="margin-top:12px"><button class="btn primary block lg" data-action="ev-save">Guardar evaluación</button>
+      <button class="btn ghost danger block" data-action="ev-discard">Descartar</button></div></section>`;
+}
+
+function viewEvalDetail(id) {
+  const v = db.evaluations.find((x) => x.id === id);
+  if (!v) return `<a class="back" href="#/evaluacion">‹ Evaluación técnica</a><p>Evaluación no encontrada.</p>`;
+  const stage = v.stageWeek ? EVAL_STAGES.find((e) => e.week === v.stageWeek) : null;
+  const rows = Object.entries(v.exercises).map(([exId, ev]) => {
+    const ex = EXERCISES[exId];
+    const sc = techniqueScore(ev);
+    const prev = evalHistory(db, exId).filter((h) => h.date < v.date || (h.date === v.date && h.id !== v.id)).slice(-1)[0];
+    const d = prev && sc !== null && prev.score !== null ? sc - prev.score : null;
+    const fix = ex.cues.map((c, k) => [c, ev.cues?.[k]]).filter(([, st]) => st === 0 || st === 1);
+    return `<section class="card"><div class="card-title"><h2 style="margin:0">${ex.name}</h2>
+        <span class="score-badge ${scoreClass(sc)}">${sc === null ? '—' : `${sc}%`}${d ? `<small>${d > 0 ? '+' : ''}${d}</small>` : ''}</span></div>
+      ${ev.control ? `<p class="small">Control y ritmo: <b>${ev.control}/5</b>${prev?.control ? ` (antes ${prev.control}/5)` : ''}</p>` : ''}
+      ${fix.length ? `<p class="small"><b>A corregir:</b></p><ul class="plain small">${fix.map(([c, st]) => `<li>${st === 0 ? '✗' : '~'} ${esc(c)}</li>`).join('')}</ul>` : sc !== null ? '<p class="small">✓ Todos los puntos cumplidos.</p>' : ''}
+      ${ev.feel?.length ? `<p class="small muted">Sensación: ${ev.feel.map(esc).join(', ')}</p>` : ''}
+      ${ev.notes ? `<p class="small">📝 ${esc(ev.notes)}</p>` : ''}</section>`;
+  }).join('');
+  return `<a class="back" href="#/evaluacion">‹ Evaluación técnica</a>
+    <header class="page-head"><div><p class="eyebrow">${cap(longDate(v.date))} · semana ${v.week}</p><h1>${stage ? esc(stage.name) : 'Evaluación extra'}</h1></div></header>
+    ${v.general ? `<section class="card"><h2>Conclusión</h2><p class="small">${esc(v.general)}</p></section>` : ''}
+    ${rows}
+    <button class="btn ghost danger block" data-action="ev-delete" data-id="${v.id}">Borrar evaluación</button>`;
+}
+
+function evalAlertHTML() {
+  const st = pendingStage();
+  if (!st) return '';
+  return `<div class="alert"><span class="alert-icon">🎯</span><div><b>Evaluación técnica · ${esc(st.name)}</b>
+    <p>${esc(st.focus)}</p><button class="btn sm primary" data-action="ev-new" data-stage="${st.week}">Evaluar ahora</button></div></div>`;
+}
+
 // ---------- Router ----------
 const routes = {
   hoy: viewHoy, entreno: viewEntreno, progreso: viewProgreso, comida: viewComida, mas: viewMas,
-  semana: viewSemana, guia: viewGuia, ajustes: viewAjustes, bienvenida: viewBienvenida,
+  semana: viewSemana, guia: viewGuia, ajustes: viewAjustes, bienvenida: viewBienvenida, evaluacion: viewEvaluacion,
 };
-const tabOf = { semana: 'mas', guia: 'mas', ajustes: 'mas', sesion: 'entreno' };
+const tabOf = { semana: 'mas', guia: 'mas', ajustes: 'mas', sesion: 'entreno', evaluacion: 'mas' };
 
 let lastRoute = null;
 function render({ keepScroll = false } = {}) {
@@ -958,7 +1138,7 @@ function render({ keepScroll = false } = {}) {
   if (name !== 'sesion' || param !== ui.celebrate) ui.celebrate = name === 'sesion' && param === ui.celebrate ? ui.celebrate : null;
   document.body.classList.toggle('onboarding', name === 'bienvenida');
   const y = window.scrollY;
-  const view = name === 'sesion' ? () => viewSessionDetail(param) : routes[name] || viewHoy;
+  const view = name === 'sesion' ? () => viewSessionDetail(param) : name === 'evaluacion' ? () => viewEvaluacion(param) : routes[name] || viewHoy;
   const main = $('#view');
   main.innerHTML = view();
   if (name !== lastRoute) {
@@ -1153,6 +1333,17 @@ const actions = {
     render({ keepScroll: true });
     if (finished) document.getElementById(`ex-${Number(el.dataset.i) + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   },
+  'ex-tech'(el) { const e = db.draft.exercises[el.dataset.i]; e.technique = e.technique === el.dataset.v ? '' : el.dataset.v; commit(); render({ keepScroll: true }); },
+  'ex-feel'(el) {
+    const e = db.draft.exercises[el.dataset.i];
+    const ex = EXERCISES[e.id];
+    const m = [...ex.primary, ...ex.secondary][el.dataset.m];
+    e.feel = (e.feel || []).includes(m) ? e.feel.filter((x) => x !== m) : [...(e.feel || []), m];
+    commit(); render({ keepScroll: true });
+  },
+  'ex-pain'(el) { db.draft.exercises[el.dataset.i].painOn = el.dataset.v === '1'; commit(); render({ keepScroll: true }); },
+  'sess-int'(el) { db.draft.intensity = el.dataset.v; commit(); render({ keepScroll: true }); },
+  'sess-fat'(el) { db.draft.fatigue = el.dataset.v; commit(); render({ keepScroll: true }); },
   'ex-toggle'(el) {
     const i = Number(el.dataset.i);
     const e = db.draft.exercises[i];
@@ -1182,6 +1373,7 @@ const actions = {
     const dr = db.draft;
     const exercises = dr.exercises.map((e) => ({
       id: e.id, load: parseNum(e.load) ?? 0, variant: e.variant.trim(), notes: e.notes.trim(), plannedSets: e.plannedSets,
+      feel: e.feel || [], technique: e.technique || '', pain: e.painOn ? ((e.pain || '').trim() || 'sí') : '', nextGoal: (e.nextGoal || '').trim(),
       sets: e.sets.map((s) => ({ reps: parseNum(s.reps) ?? 0, rir: s.rir })).filter((s) => s.reps > 0),
     }));
     if (!exercises.some((e) => e.sets.length)) return toast('Registrá al menos una serie');
@@ -1189,6 +1381,7 @@ const actions = {
     const session = {
       id: dr.editingId || dr.id, date: dr.date, routine: dr.routine, week: dr.week, reduced: dr.reduced,
       createdAt: dr.createdAt, energy: dr.energy, notes: dr.notes.trim(), recovery: dr.recovery || null,
+      intensity: dr.intensity || '', fatigue: dr.fatigue || '',
       durationMin: dr.editingId ? dr.durationMin : Math.round((Date.now() - dr.startedAt) / 60000),
       exercises,
     };
@@ -1208,7 +1401,7 @@ const actions = {
     const s = db.sessions.find((x) => x.id === el.dataset.id);
     db.draft = {
       ...s, editingId: s.id, startedAt: Date.now(), warmup: WARMUP.map(() => true), energy: s.energy ?? null,
-      exercises: s.exercises.map((e) => ({ ...e, load: e.load ? String(e.load) : '', variant: e.variant || '', notes: e.notes || '', sets: e.sets.map((x) => ({ reps: x.reps, rir: x.rir ?? '', done: true })) })),
+      exercises: s.exercises.map((e) => ({ ...e, load: e.load ? String(e.load) : '', variant: e.variant || '', notes: e.notes || '', feel: e.feel || [], technique: e.technique || '', painOn: !!e.pain, pain: e.pain === 'sí' ? '' : e.pain || '', nextGoal: e.nextGoal || '', sets: e.sets.map((x) => ({ reps: x.reps, rir: x.rir ?? '', done: true })) })),
     };
     commit(); location.hash = '#/entreno';
   },
@@ -1221,6 +1414,58 @@ const actions = {
   ptab(el) { ui.progressTab = el.dataset.v; render({ keepScroll: true }); },
   'goto-tests'() { ui.progressTab = 'tests'; },
   'goto-weight'() { ui.progressTab = 'peso'; },
+  'eval-pick'(el) { ui.evalEx = el.dataset.ex; },
+  'ev-new'(el) {
+    const stage = el.dataset.stage ? Number(el.dataset.stage) : null;
+    if (!db.evalDraft || db.evalDraft.stageWeek !== stage) {
+      if (db.evalDraft && Object.keys(db.evalDraft.exercises).length && !confirm('Hay una evaluación sin guardar. ¿Empezar otra?')) { location.hash = '#/evaluacion/nueva'; return; }
+      db.evalDraft = newEvalDraft(stage);
+    }
+    commit(); location.hash = '#/evaluacion/nueva';
+  },
+  'ev-routine'(el) {
+    const r = el.dataset.v, d = db.evalDraft;
+    d.routines = d.routines.includes(r) ? d.routines.filter((x) => x !== r) : [...d.routines, r];
+    if (!d.routines.length) d.routines = [r];
+    commit(); render({ keepScroll: true });
+  },
+  'ev-cue'(el) {
+    const ev = (db.evalDraft.exercises[el.dataset.ex] ||= {});
+    ev.cues ||= {};
+    const v = Number(el.dataset.v);
+    if (ev.cues[el.dataset.k] === v) delete ev.cues[el.dataset.k]; else ev.cues[el.dataset.k] = v;
+    commit(); render({ keepScroll: true });
+  },
+  'ev-control'(el) { const ev = (db.evalDraft.exercises[el.dataset.ex] ||= {}); ev.control = Number(el.dataset.v); commit(); render({ keepScroll: true }); },
+  'ev-feel'(el) {
+    const ev = (db.evalDraft.exercises[el.dataset.ex] ||= {});
+    const ex = EXERCISES[el.dataset.ex];
+    const m = [...ex.primary, ...ex.secondary][el.dataset.m];
+    ev.feel = (ev.feel || []).includes(m) ? ev.feel.filter((x) => x !== m) : [...(ev.feel || []), m];
+    commit(); render({ keepScroll: true });
+  },
+  'ev-save'() {
+    const d = db.evalDraft;
+    const exercises = {};
+    for (const [id, ev] of Object.entries(d.exercises)) {
+      const has = Object.keys(ev.cues || {}).length || ev.control || ev.feel?.length || (ev.notes || '').trim();
+      if (has && d.routines.some((r) => ROUTINES[r].includes(id))) exercises[id] = { cues: ev.cues || {}, control: ev.control || null, feel: ev.feel || [], notes: (ev.notes || '').trim() };
+    }
+    if (!Object.keys(exercises).length) return toast('Evaluá al menos un ejercicio');
+    const saved = { id: d.id, date: d.date, week: d.week, stageWeek: d.stageWeek, general: d.general.trim(), exercises };
+    db.evaluations = db.evaluations.filter((v) => v.id !== saved.id).concat(saved);
+    db.evalDraft = null;
+    commit(); toast('Evaluación guardada ✓'); location.hash = `#/evaluacion/${saved.id}`;
+  },
+  'ev-discard'() {
+    if (!confirm('¿Descartar esta evaluación?')) return;
+    db.evalDraft = null; commit(); location.hash = '#/evaluacion';
+  },
+  'ev-delete'(el) {
+    if (!confirm('¿Borrar esta evaluación?')) return;
+    db.evaluations = db.evaluations.filter((v) => v.id !== el.dataset.id);
+    commit(); location.hash = '#/evaluacion';
+  },
   'weight-add'() {
     const date = $('#w-date').value, kg = parseNum($('#w-kg').value);
     if (!date || kg === null || kg < 30 || kg > 200) return toast('Revisá fecha y peso');
@@ -1340,6 +1585,11 @@ function onInput(ev) {
     case 'reps': dr.exercises[el.dataset.i].sets[el.dataset.j].reps = el.value.replace(/[^\d]/g, ''); break;
     case 'rir': dr.exercises[el.dataset.i].sets[el.dataset.j].rir = el.value; break;
     case 'exnotes': dr.exercises[el.dataset.i].notes = el.value; break;
+    case 'pain': dr.exercises[el.dataset.i].pain = el.value; break;
+    case 'ev-notes': (db.evalDraft.exercises[el.dataset.ex] ||= {}).notes = el.value; break;
+    case 'ev-general': db.evalDraft.general = el.value; break;
+    case 'eval-ex': if (ev.type === 'change') { ui.evalEx = el.value; render({ keepScroll: true }); } return;
+    case 'nextGoal': dr.exercises[el.dataset.i].nextGoal = el.value; break;
     case 'notes': dr.notes = el.value; break;
     case 'warmup': dr.warmup[el.dataset.k] = el.checked; if (ev.type === 'change') { commit(); render({ keepScroll: true }); return; } break;
     case 'weekly': db.weekly[el.dataset.w] = { ...(db.weekly[el.dataset.w] || {}), [el.dataset.k]: el.value }; break;

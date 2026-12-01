@@ -275,3 +275,155 @@ export const DEFAULT_SETTINGS = {
   theme: 'auto',
   onboarded: false,  // ya vio la bienvenida     // 'auto' | 'light' | 'dark'  // fecha ISO de la última exportación
 };
+
+// ---------------------------------------------------------------------------
+// Información técnica por ejercicio (evaluación técnica, v1.6)
+//   primary / secondary: músculos principales y secundarios
+//   cues: puntos técnicos verificables (se evalúan con ✓ / a veces / ✗)
+//   errors: errores frecuentes
+//   accessory: ejercicio complementario sugerido (opcional)
+//   tips: si está, reemplaza las indicaciones originales (correcciones del informe de la semana 1)
+// ---------------------------------------------------------------------------
+export const TECHNIQUE = {
+  flexiones: {
+    primary: ['Pectoral'], secondary: ['Tríceps', 'Deltoides anterior', 'Core'],
+    cues: [
+      'Manos ligeramente más abiertas que los hombros',
+      'Cuerpo alineado de la cabeza a los talones',
+      'Abdomen contraído',
+      'Codos a 30–45° del torso',
+      'Descenso controlado',
+    ],
+    errors: ['Cadera caída o demasiado alta', 'Codos abiertos a 90°', 'Rango incompleto', 'Cabeza adelantada'],
+    tips: [
+      'Manos ligeramente más abiertas que los hombros.',
+      'Cuerpo alineado y abdomen contraído.',
+      'Codos aproximadamente a 30–45° del torso.',
+      'Descenso controlado.',
+      'Variante más difícil (3 × 8–10) sólo si las tradicionales ya resultan fáciles y se conserva la técnica.',
+    ],
+  },
+  dominadas_pronas: {
+    primary: ['Dorsal ancho'], secondary: ['Bíceps', 'Antebrazos', 'Romboides y trapecio', 'Core'],
+    cues: [
+      'Agarre ligeramente más abierto que los hombros',
+      'Sin balanceo',
+      'Abdomen contraído',
+      'Inicia con depresión suave de escápulas',
+      'Codos hacia las costillas',
+      'Hombros lejos de las orejas',
+      'Bajada controlada de 2–3 s',
+    ],
+    errors: ['Balancearse o patear', 'Encoger los hombros', 'Medio recorrido', 'Dejarse caer en la bajada', 'Llegar al fallo en todas las series'],
+    tips: [
+      'Agarre ligeramente más abierto que los hombros, palmas hacia adelante.',
+      'Evitar balancear el cuerpo y mantener el abdomen contraído.',
+      'Iniciar con una depresión suave de las escápulas (bajar los hombros).',
+      'Pensar en llevar los codos hacia las costillas.',
+      'Evitar encoger los hombros hacia las orejas.',
+      'Descender de manera controlada durante 2–3 segundos.',
+      'Sentirlas en bíceps y antebrazos no significa que estén mal: también trabajan.',
+    ],
+    accessory: { name: 'Dominadas escapulares', dose: '2 × 6–8', tips: ['Colgado, sin doblar los codos.', 'Mover sólo los omóplatos, de forma controlada.', 'No llegar al agotamiento.'] },
+  },
+  remo: {
+    primary: ['Dorsal ancho', 'Espalda media'], secondary: ['Deltoides posterior', 'Bíceps', 'Antebrazos', 'Lumbares (estabilizan)'],
+    cues: [
+      'Espalda neutra',
+      'Rodillas ligeramente flexionadas',
+      'Cadera hacia atrás',
+      'Barra cerca del cuerpo',
+      'Codos conducen hacia atrás',
+      'Pausa de 1 s arriba',
+      'Sin impulso del torso',
+    ],
+    errors: ['Encorvar la espalda', 'Usar impulso del torso', 'Tirar con los brazos sin llevar los codos atrás', 'Barra lejos del cuerpo'],
+    tips: [
+      'Espalda neutra, rodillas ligeramente flexionadas y cadera hacia atrás.',
+      'Barra cerca del cuerpo, hacia la zona baja del abdomen.',
+      'Conducir los codos hacia atrás.',
+      'Pausa de 1 segundo al acercar la barra al torso.',
+      'Descender de forma controlada, sin impulso del torso.',
+    ],
+  },
+  rumano: {
+    primary: ['Isquiotibiales', 'Glúteos'], secondary: ['Erectores espinales', 'Antebrazos (agarre)'],
+    cues: [
+      'Rodillas ligeramente flexionadas',
+      'Cadera hacia atrás',
+      'Barra cerca de las piernas',
+      'Espalda neutra',
+      'Rango hasta donde se mantiene la postura',
+      'Sin hiperextender la zona lumbar al terminar',
+    ],
+    errors: ['Redondear la espalda', 'Convertirlo en sentadilla (doblar mucho las rodillas)', 'Separar la barra de las piernas', 'Echarse hacia atrás arriba'],
+    tips: [
+      'Rodillas ligeramente flexionadas; llevar la cadera hacia atrás.',
+      'Mantener la barra cerca de las piernas y la espalda neutra.',
+      'No buscar tocar el suelo: bajar hasta donde se conserve la postura.',
+      'Evitar hiperextender la zona lumbar al terminar.',
+    ],
+  },
+  curl: {
+    primary: ['Bíceps'], secondary: ['Braquial', 'Antebrazos'],
+    cues: [
+      'Codos cerca del torso',
+      'Muñecas alineadas',
+      'Sin balancear la espalda',
+      'Codos no se adelantan',
+      'Bajada lenta',
+    ],
+    errors: ['Balancear el torso', 'Adelantar los codos para terminar', 'Muñecas dobladas', 'Dejar caer la barra'],
+    tips: [
+      'Codos cerca del torso y muñecas alineadas.',
+      'Evitar balancear la espalda.',
+      'No adelantar los codos para completar las repeticiones.',
+      'Bajar lentamente.',
+      'Comprobar que la carga permita una ejecución estricta; si no, reducirla.',
+    ],
+  },
+  bulgara: {
+    primary: ['Cuádriceps', 'Glúteos'], secondary: ['Aductores', 'Isquiotibiales', 'Core'],
+    cues: ['Apoyo trasero firme y estable', 'Tronco controlado', 'Rodilla delantera alineada con el pie', 'Bajada controlada', 'Sin perder el equilibrio'],
+    errors: ['Rodilla delantera hacia adentro', 'Apoyo trasero inestable o muy alto', 'Empujar con la pierna de atrás', 'Rebotar abajo'],
+  },
+  zancadas: {
+    primary: ['Glúteos', 'Cuádriceps'], secondary: ['Isquiotibiales', 'Aductores', 'Core'],
+    cues: ['Paso atrás controlado', 'Rodilla delantera alineada con el pie', 'Tronco estable', 'Mismo número por pierna'],
+    errors: ['Rodilla hacia adentro', 'Paso muy corto', 'Golpear la rodilla de atrás contra el suelo', 'Perder el equilibrio'],
+  },
+  pike: {
+    primary: ['Deltoides'], secondary: ['Tríceps', 'Trapecio superior', 'Core'],
+    cues: ['Caderas altas (V invertida)', 'Cabeza hacia el suelo entre las manos', 'Rango cómodo para hombros y muñecas', 'Bajada controlada'],
+    errors: ['Caderas bajas (se convierte en flexión)', 'Codos muy abiertos', 'Forzar el rango con molestias'],
+  },
+  dominadas_supinas: {
+    primary: ['Dorsal ancho', 'Bíceps'], secondary: ['Braquial', 'Antebrazos', 'Core'],
+    cues: ['Sin balanceo', 'Hombros lejos de las orejas', 'Codos hacia las costillas', 'Bajada controlada', 'Sin llegar al fallo'],
+    errors: ['Balancearse', 'Encoger los hombros', 'Medio recorrido', 'Llegar al fallo'],
+  },
+  puente: {
+    primary: ['Glúteos'], secondary: ['Isquiotibiales', 'Core'],
+    cues: ['Espalda alta apoyada', 'Empuje con el talón de apoyo', 'Cadera sube sin arquear la zona lumbar', 'Pausa arriba', 'Ambos lados iguales'],
+    errors: ['Arquear la zona lumbar', 'Cadera que rota hacia un lado', 'Empujar con la punta del pie'],
+  },
+  gemelos: {
+    primary: ['Gemelos'], secondary: ['Sóleo'],
+    cues: ['Talón lo más alto posible', 'Pausa breve arriba', 'Bajada lenta', 'Equilibrio (pared si hace falta)'],
+    errors: ['Rebotar', 'Rango corto', 'Doblar la rodilla para impulsarse'],
+  },
+};
+for (const [id, t] of Object.entries(TECHNIQUE)) Object.assign(EXERCISES[id], t);
+
+/** Evaluaciones técnicas del ciclo (semana → etapa). */
+export const EVAL_STAGES = [
+  { week: 1, name: 'Técnica inicial', focus: 'Registrar cómo ejecutás cada ejercicio hoy: es tu punto de partida.' },
+  { week: 2, name: 'Revisión de correcciones', focus: 'Comprobar si aplicaste las correcciones de la semana 1.' },
+  { week: 4, name: 'Comparar rendimiento y ejecución', focus: 'Ver si las repeticiones subieron sin perder técnica.' },
+  { week: 8, name: 'Evaluar progresión', focus: 'Valorar variantes más difíciles y cargas con buena ejecución.' },
+  { week: 12, name: 'Evaluación general del ciclo', focus: 'Balance de técnica, rendimiento y recuperación de las 12 semanas.' },
+];
+
+export const FEEL_NOTE = 'Sentir más un músculo no demuestra que trabaje más. Las sensaciones son un dato complementario: la técnica, el rendimiento y la progresión también cuentan.';
+
+export const INTENSITY = [['facil', 'Fácil'], ['moderada', 'Moderada'], ['dificil', 'Difícil'], ['muy', 'Muy difícil']];

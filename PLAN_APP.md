@@ -128,7 +128,20 @@ tests/logic.test.mjs       ← tests de la lógica (node --test)
 | Tendencia del peso | Promedio de 7 días, diferencia con la semana anterior y minigráfico en Hoy. |
 | Ilustraciones | Figura de cada ejercicio en la guía y durante la sesión. |
 
-## 7. Mejoras analizadas y no aplicadas
+## 7. Evaluación técnica (v1.6, a partir del informe de la semana 1)
+
+| Mejora | Qué hace |
+| --- | --- |
+| Datos técnicos por ejercicio | Músculo principal y secundarios, puntos técnicos verificables, errores frecuentes y ejercicio complementario (dominadas escapulares 2 × 6–8). La técnica de la Rutina A incorpora las correcciones del informe. |
+| Registro por ejercicio | En cada sesión: ¿se mantuvo la técnica? (sí / a medias / no), sensación muscular, molestias (dónde), observaciones y próximo objetivo, que aparece como «Objetivo de hoy» en la sesión siguiente. |
+| Cierre de sesión | ¿Se completaron todas las series?, intensidad percibida, fatiga excesiva y energía. Aviso si se registraron más series de las planificadas. |
+| Técnica antes que progresión | Si se marca la técnica como «a medias» o «no», la sugerencia no sube la dificultad aunque se llegue al máximo de repeticiones. |
+| Evaluación técnica | Independiente de las cargas, en las semanas 1, 2, 4, 8 y 12. Cada punto técnico se marca ✓ / a veces / ✗ (puntaje 0–100 %), más control y ritmo (1–5), sensación y correcciones. Comparación por ejercicio de técnica, control y rendimiento. |
+| Avisos | Fatiga excesiva marcada o molestias registradas aparecen en Hoy y en Entreno. |
+
+Principio: sentir más un músculo no demuestra que trabaje más; las sensaciones son un dato complementario.
+
+## 8. Mejoras analizadas y no aplicadas
 
 1. **Notificaciones push:** requieren un servidor que las envíe y en iPhone sólo funcionan con la app
    instalada. El calendario `.ics` cubre los recordatorios con alarmas nativas y sin servidor.
@@ -138,7 +151,7 @@ tests/logic.test.mjs       ← tests de la lógica (node --test)
 3. **Rutina del 4º día:** el plan no la define. La app indica cuándo estás listo, pero qué ejercicios
    agregar (y qué día, para no entrenar los mismos músculos en días seguidos) es una decisión del plan.
 
-## 8. Cómo publicarla e instalarla
+## 9. Cómo publicarla e instalarla
 
 1. En GitHub: *Settings → Pages → Build and deployment → Deploy from a branch*, elegir la rama y
    la carpeta **`/docs`**.

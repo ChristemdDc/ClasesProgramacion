@@ -1,6 +1,6 @@
 // Lógica pura (sin DOM): fechas, calendario, etapas, progresión y estadísticas.
 // Se puede probar con `node --test tests/`.
-import { PHASES, TOTAL_WEEKS, MAX_LOAD_KG } from './plan.js';
+import { PHASES, TOTAL_WEEKS, MAX_LOAD_KG, EVAL_STAGES, EXERCISES } from './plan.js';
 
 // ---------- Fechas (siempre en hora local, formato YYYY-MM-DD) ----------
 export function toISO(d) {
@@ -126,6 +126,9 @@ export function progressionAdvice(ex, last, loads = null) {
   const anyLow = done.some((s) => s.reps < ex.repMin);
   const load = Number(last.load) || 0;
 
+  if (allTop && (last.technique === 'partial' || last.technique === 'bad')) {
+    return { level: 'hold', text: `Llegaste al máximo, pero marcaste la técnica como «a mejorar». Repetí ${planned} × ${ex.repMax} con ejecución limpia antes de subir la dificultad.` };
+  }
   if (allTop) {
     if (ex.loaded && loads && loads.size > 1) {
       const next = nextLoad(load, loads);
@@ -331,6 +334,10 @@ export function fatigueSignals(db, today = todayISO()) {
     if (h.length === 3 && h.every((x) => x.load === h[0].load) && h[1].total < h[0].total && h[2].total < h[1].total) dropped.push(id);
   }
   if (dropped.length) reasons.push({ dropped });
+  const lastS = recent[recent.length - 1];
+  if (lastS && lastS.fatigue === 'yes') reasons.push('Marcaste fatiga excesiva en la última sesión.');
+  const pains = lastS ? lastS.exercises.filter((e) => e.pain) : [];
+  if (pains.length) reasons.push(`Molestias en la última sesión: ${pains.map((e) => `${EXERCISES[e.id]?.name || e.id} (${e.pain})`).join('; ')}. Si persisten o hay dolor agudo, no fuerces y consultá.`);
   const sleeps = Array.from({ length: 7 }, (_, i) => db.sleep[addDays(today, -i)]).filter((v) => typeof v === 'number');
   const s = avg(sleeps);
   if (sleeps.length >= 3 && s < 6.5) reasons.push(`Sueño medio de ${fmt(s)} h en los últimos 7 días.`);
@@ -467,4 +474,37 @@ export function blockMap(db, today = todayISO(), weeks = TOTAL_WEEKS) {
     }));
   }
   return out;
+}
+
+// ---------- Evaluación técnica ----------
+export function evalStageFor(week) { return EVAL_STAGES.find((e) => e.week === week) || null; }
+/** Próxima etapa de evaluación pendiente (la de esta semana o la siguiente). */
+export function nextEvalStage(db, week) {
+  return EVAL_STAGES.find((e) => e.week >= week && !db.evaluations.some((v) => v.stageWeek === e.week)) || null;
+}
+/** Puntaje técnico 0–100 según los puntos marcados (2 = sí, 1 = a veces, 0 = no). */
+export function techniqueScore(exEval) {
+  const vals = Object.values(exEval?.cues || {}).filter((v) => v === 0 || v === 1 || v === 2);
+  return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / (vals.length * 2)) * 100) : null;
+}
+/** Historial técnico de un ejercicio, con el rendimiento registrado hasta esa fecha. */
+export function evalHistory(db, exId) {
+  return [...db.evaluations]
+    .sort((a, b) => (a.date < b.date ? -1 : 1))
+    .filter((v) => v.exercises && v.exercises[exId])
+    .map((v) => {
+      const e = v.exercises[exId];
+      const perf = lastExerciseLog(db.sessions, exId, v.date);
+      return {
+        id: v.id, date: v.date, week: v.week, stageWeek: v.stageWeek,
+        score: techniqueScore(e), control: e.control ?? null, feel: e.feel || [], notes: e.notes || '',
+        perf: perf ? { load: Number(perf.load) || 0, reps: perf.sets.map((x) => x.reps) } : null,
+      };
+    });
+}
+/** Ejercicios con más series registradas que las planificadas. */
+export function extraSets(session) {
+  return session.exercises
+    .filter((e) => e.plannedSets && e.sets.length > e.plannedSets)
+    .map((e) => ({ id: e.id, done: e.sets.length, planned: e.plannedSets }));
 }

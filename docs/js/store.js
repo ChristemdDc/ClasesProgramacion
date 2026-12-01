@@ -20,6 +20,8 @@ export function defaults() {
     weekly: {},
     schedule: {},
     customFoods: [],
+    evaluations: [],
+    evalDraft: null,
   };
 }
 
@@ -29,7 +31,7 @@ export function migrate(data) {
   if (!data || typeof data !== 'object') return base;
   const out = { ...base, ...data };
   out.settings = { ...base.settings, ...(data.settings || {}) };
-  for (const k of ['sessions', 'weights', 'measures', 'tests', 'customFoods']) if (!Array.isArray(out[k])) out[k] = [];
+  for (const k of ['sessions', 'weights', 'measures', 'tests', 'customFoods', 'evaluations']) if (!Array.isArray(out[k])) out[k] = [];
   for (const k of ['rests', 'nutrition', 'water', 'sleep', 'weekly', 'schedule']) if (!out[k] || typeof out[k] !== 'object') out[k] = {};
   if (out.settings.onboarded === undefined) out.settings.onboarded = out.sessions.length > 0 || out.weights.length > 0;
   if (!out.settings.plates) out.settings.plates = base.settings.plates;

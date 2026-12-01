@@ -656,3 +656,53 @@ body.onboarding main { padding-bottom: calc(var(--safe-b) + 32px); }
 .fig-arrow { fill: none; stroke: var(--protein); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .fig-box { fill: var(--surface-3); stroke: var(--muted); stroke-width: 1.5; }
 .fig-text { fill: var(--muted); font-size: 10px; font-weight: 700; font-family: inherit; }
+
+/* ==========================================================================
+   v1.6 — técnica por ejercicio y evaluación técnica
+   ========================================================================== */
+.muscles { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.muscles span { font-size: .74rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.muscles .m-primary { background: var(--accent-soft); color: var(--accent); }
+.goal { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--protein) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--protein) 35%, transparent); font-size: .9rem; }
+details.tech { margin-top: 12px; padding: 4px 12px 12px; border-radius: 14px; background: var(--surface-2); }
+details.tech .field-label { margin-top: 6px; }
+details.tech textarea, details.tech input { background: var(--surface); }
+.seg.tri { margin: 0 0 10px; background: var(--surface); }
+.seg.tri button.on { background: var(--accent); color: #fff; }
+.pill.tech-ok { background: var(--ok-soft); color: var(--ok); }
+.pill.tech-partial { background: var(--warn-soft); color: var(--warn); }
+.pill.tech-bad { background: var(--bad-soft); color: var(--bad); }
+.tech-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 4px; }
+ul.errors li::marker { content: "✗  "; color: var(--bad); }
+.celebrate-meta { font-size: .85rem; font-weight: 700; opacity: .9; margin: 4px 0 !important; }
+
+.stages { list-style: none; padding: 0; margin: 0; }
+.stage { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.stage:first-child { border-top: 0; }
+.stage .grow b { display: block; font-size: .95rem; }
+.stage .grow span { display: block; font-size: .8rem; color: var(--muted); }
+.stage-dot { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: .85rem; background: var(--surface-2); color: var(--muted); }
+.stage.done .stage-dot { background: var(--ok); color: #fff; }
+.stage.now .stage-dot { background: var(--accent); color: #fff; }
+.stage.late .stage-dot { border: 2px dashed var(--accent); color: var(--accent); background: transparent; }
+
+.score { font-variant-numeric: tabular-nums; }
+.score.good, .score-badge.good { color: var(--ok); }
+.score.mid, .score-badge.mid { color: var(--warn); }
+.score.low, .score-badge.low { color: var(--bad); }
+td .up { color: var(--ok); font-weight: 700; }
+td .down { color: var(--bad); font-weight: 700; }
+.score-badge { flex: none; display: inline-flex; flex-direction: column; align-items: center; min-width: 58px; padding: 6px 10px; border-radius: 14px; background: var(--surface-2); font-weight: 850; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.score-badge small { font-size: .7rem; font-weight: 800; }
+.score-row { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.score-row > div { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.score-row small { font-size: .7rem; color: var(--muted); font-weight: 700; }
+
+.cues { list-style: none; padding: 0; margin: 10px 0 12px; display: grid; gap: 6px; }
+.cues li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 12px; border-radius: 12px; background: var(--surface-2); font-size: .9rem; font-weight: 600; }
+.tri3 { display: flex; gap: 4px; flex: none; }
+.tri3 button { width: 38px; height: 38px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--surface); color: var(--muted); font: inherit; font-weight: 800; cursor: pointer; }
+.tri3 button.on.s2 { background: var(--ok); border-color: var(--ok); color: #fff; }
+.tri3 button.on.s1 { background: var(--warn); border-color: var(--warn); color: #fff; }
+.tri3 button.on.s0 { background: var(--bad); border-color: var(--bad); color: #fff; }
+.small-rating button { min-height: 44px; font-size: 1rem; }

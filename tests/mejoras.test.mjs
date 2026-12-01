@@ -156,3 +156,41 @@ test('entrenar en un día de descanso reorganiza la semana', () => {
   // En un día que ya toca entrenar no hay propuesta
   assert.equal(shiftProposal(db, '2026-12-02'), null);
 });
+
+import { techniqueScore, evalHistory, nextEvalStage, evalStageFor, extraSets } from '../docs/js/logic.js';
+
+test('la técnica a mejorar frena la progresión', () => {
+  const ex = EXERCISES.dominadas_pronas;
+  const top = { plannedSets: 3, sets: [{ reps: 6 }, { reps: 5 }, { reps: 5 }] };
+  assert.equal(progressionAdvice(ex, top).level, 'up');
+  const a = progressionAdvice(ex, { ...top, technique: 'partial' });
+  assert.equal(a.level, 'hold');
+  assert.match(a.text, /3 × 5/);
+});
+
+test('evaluación técnica', () => {
+  assert.equal(techniqueScore({ cues: { 0: 2, 1: 1, 2: 0, 3: 2 } }), 63);
+  assert.equal(techniqueScore({ cues: {} }), null);
+  assert.equal(evalStageFor(4).name, 'Comparar rendimiento y ejecución');
+  assert.equal(evalStageFor(3), null);
+  const db = defaults();
+  db.sessions = [{ id: 's1', date: '2026-12-01', exercises: [{ id: 'remo', load: 20, sets: [{ reps: 15 }, { reps: 15 }, { reps: 15 }] }] }];
+  db.evaluations = [
+    { id: 'e2', date: '2026-12-08', week: 2, stageWeek: 2, exercises: { remo: { cues: { 0: 2, 1: 2 }, control: 4, feel: ['Dorsal ancho'] } } },
+    { id: 'e1', date: '2026-12-01', week: 1, stageWeek: 1, exercises: { remo: { cues: { 0: 2, 1: 0 }, control: 3 } } },
+  ];
+  const h = evalHistory(db, 'remo');
+  assert.deepEqual(h.map((x) => x.score), [50, 100]);
+  assert.deepEqual(h[0].perf, { load: 20, reps: [15, 15, 15] });
+  assert.equal(nextEvalStage(db, 1).week, 4);
+  assert.equal(nextEvalStage(db, 5).week, 8);
+  assert.deepEqual(extraSets({ exercises: [{ id: 'curl', plannedSets: 2, sets: [{}, {}, {}] }, { id: 'remo', plannedSets: 3, sets: [{}] }] }), [{ id: 'curl', done: 3, planned: 2 }]);
+});
+
+test('fatiga marcada y molestias generan avisos', () => {
+  const db = defaults();
+  db.sessions = [{ id: 'a', date: '2026-12-01', fatigue: 'yes', exercises: [{ id: 'remo', load: 20, pain: 'zona lumbar', sets: [{ reps: 12 }] }] }];
+  const r = fatigueSignals(db, '2026-12-02');
+  assert.ok(r.some((x) => /fatiga excesiva/.test(x)));
+  assert.ok(r.some((x) => /Remo inclinado con barra \(zona lumbar\)/.test(x)));
+});
