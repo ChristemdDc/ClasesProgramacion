@@ -37,7 +37,7 @@ export function ring(value, goal, { label = '', unit = '', tone = 'kcal', size =
   return `<div class="ring ring-${tone}${pct >= 1 ? ' full' : ''}">
     <svg viewBox="0 0 100 100" width="${size}" height="${size}" aria-hidden="true">
       <circle cx="50" cy="50" r="${r}" class="ring-track"/>
-      <circle cx="50" cy="50" r="${r}" class="ring-val" stroke-dasharray="${(pct * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 50 50)"/>
+      ${pct > 0 ? `<circle cx="50" cy="50" r="${r}" class="ring-val" stroke-dasharray="${(pct * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 50 50)"/>` : ''}
     </svg>
     <div class="ring-center"><b>${shown}</b><span>${unit}</span></div>
     <div class="ring-label">${label}<small>de ${Math.round(goal)}</small></div>

@@ -701,10 +701,24 @@ function viewGuia() {
     ${sec('Principios', `<ol class="plain small">${PRINCIPLES.map((p) => `<li>${p}</li>`).join('')}</ol>`)}`;
 }
 
+const THEME_COLORS = { light: '#f3f1ed', dark: '#0b0d11' };
+function applyTheme() {
+  const t = db.settings.theme;
+  const root = document.documentElement;
+  if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    const own = m.media.includes('dark') ? THEME_COLORS.dark : THEME_COLORS.light;
+    m.content = t === 'light' || t === 'dark' ? THEME_COLORS[t] : own;
+  });
+}
+
 function viewAjustes() {
   const s = db.settings;
   const num = (k, label) => `<label class="field"><span>${label}</span><input inputmode="decimal" data-bind="setting" data-k="${k}" value="${fmt(s[k], s[k] % 1 ? 1 : 0)}"></label>`;
   return `<a class="back" href="#/mas">‹ Más</a><header class="page-head"><div><h1>Ajustes</h1></div></header>
+    <div class="card"><h2>Apariencia</h2>
+      <div class="seg" style="margin:0">${[['auto', 'Automático'], ['light', '☀️ Claro'], ['dark', '🌙 Oscuro']].map(([k, l]) => `<button data-action="theme" data-v="${k}" class="${(s.theme || 'auto') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <p class="small muted" style="margin-top:8px">Automático sigue el tema de tu móvil.</p></div>
     <div class="card"><h2>Plan</h2>
       <label class="field"><span>Fecha de inicio (se usa el lunes de esa semana)</span><input type="date" data-bind="setting-date" value="${s.startDate}"></label>
       <p class="small muted">Semana actual: ${curWeek() || '—'} · ${esc(phaseFor(curWeek()).name)}</p></div>
@@ -730,7 +744,7 @@ function viewAjustes() {
         <input type="file" id="import-file" accept="application/json,.json" hidden data-bind="import">
         <button class="btn danger block" data-action="reset">Borrar todos los datos</button>
       </div></div>
-    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.2</p>`;
+    <p class="center small muted">${plural(db.sessions.length, 'sesión', 'sesiones')} · ${plural(db.weights.length, 'pesaje', 'pesajes')} · v1.3</p>`;
 }
 
 function platesSummary() {
@@ -953,6 +967,7 @@ const actions = {
     db.sessions = db.sessions.filter((s) => s.id !== el.dataset.id);
     commit(); toast('Sesión borrada'); location.hash = '#/entreno';
   },
+  theme(el) { db.settings.theme = el.dataset.v; commit(); applyTheme(); render({ keepScroll: true }); },
   ptab(el) { ui.progressTab = el.dataset.v; render({ keepScroll: true }); },
   'goto-tests'() { ui.progressTab = 'tests'; },
   'weight-add'() {
@@ -1112,13 +1127,14 @@ async function importFile(file) {
     if (!confirm(`Importar copia con ${data.sessions.length} sesiones? Reemplaza los datos actuales.`)) return;
     delete data.exportedAt;
     db = migrate(data);
-    commit(); toast('Copia importada ✓'); render();
+    commit(); applyTheme(); toast('Copia importada ✓'); render();
   } catch {
     toast('El archivo no es una copia válida');
   }
 }
 
 // ---------- Inicio ----------
+applyTheme();
 render();
 syncWakeLock();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
